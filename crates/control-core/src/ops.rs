@@ -10,45 +10,110 @@ use serde::{Deserialize, Serialize};
 pub enum Op {
     // ---- Linux (pkexec) ----
     /// `pacman -Rns` (or `-Rn` when `cascade_deps` is false).
-    PacmanRemove { packages: Vec<String>, #[serde(default = "yes")] cascade_deps: bool },
+    PacmanRemove {
+        packages: Vec<String>,
+        #[serde(default = "yes")]
+        cascade_deps: bool,
+    },
     /// `pacman -S --needed` from the current sync db (never `-Sy`, SPEC §4.2).
-    PacmanInstall { packages: Vec<String> },
+    PacmanInstall {
+        packages: Vec<String>,
+    },
     /// `pacman -Syu`: the only way the sync db is refreshed.
     PacmanUpgradeAll,
     /// `pacman -U` of packages Control built (AUR, makepkg output in the user's cache).
-    PacmanInstallFiles { files: Vec<String> },
+    PacmanInstallFiles {
+        files: Vec<String>,
+    },
     /// `paccache -rk<keep>`.
-    Paccache { keep: u32 },
-    SnapRemove { name: String, purge: bool },
-    SnapInstall { name: String, classic: bool },
-    SnapRefresh { names: Vec<String> },
-    SnapConnect { plug: String, slot: String },
-    SnapDisconnect { plug: String, slot: String },
-    SnapRemoveRevision { name: String, revision: String },
+    Paccache {
+        keep: u32,
+    },
+    SnapRemove {
+        name: String,
+        purge: bool,
+    },
+    SnapInstall {
+        name: String,
+        classic: bool,
+    },
+    SnapRefresh {
+        names: Vec<String>,
+    },
+    SnapConnect {
+        plug: String,
+        slot: String,
+    },
+    SnapDisconnect {
+        plug: String,
+        slot: String,
+    },
+    SnapRemoveRevision {
+        name: String,
+        revision: String,
+    },
     /// `flatpak --system <verb> -y <refs>`.
-    FlatpakSystem { verb: String, refs: Vec<String>, delete_data: bool },
-    JournalVacuum { size_mb: u64 },
-    SnapperCreate { config: String, description: String },
-    TimeshiftCreate { comment: String },
+    FlatpakSystem {
+        verb: String,
+        refs: Vec<String>,
+        delete_data: bool,
+    },
+    JournalVacuum {
+        size_mb: u64,
+    },
+    SnapperCreate {
+        config: String,
+        description: String,
+    },
+    TimeshiftCreate {
+        comment: String,
+    },
     /// Installs the per-app network helper (SPEC §4.3) from Control's own copy.
-    InstallNetHelper { from: String },
+    InstallNetHelper {
+        from: String,
+    },
     RemoveNetHelper,
     // ---- Windows (`arcade-control.exe --elevated plan.json`) ----
     /// A machine-wide uninstall entry's own command line, read again from the
     /// registry by the elevated process (never taken from the plan).
-    RunUninstallEntry { key: String, quiet: bool },
-    MsiUninstall { product_code: String },
-    WinService { name: String, verb: String },
-    Choco { verb: String, packages: Vec<String> },
-    Checkpoint { description: String },
+    RunUninstallEntry {
+        key: String,
+        quiet: bool,
+    },
+    MsiUninstall {
+        product_code: String,
+    },
+    WinService {
+        name: String,
+        verb: String,
+    },
+    Choco {
+        verb: String,
+        packages: Vec<String>,
+    },
+    Checkpoint {
+        description: String,
+    },
     /// Backs the key up to a .reg file in Control's data folder, then deletes it.
-    RegistryRemoveEntry { key: String, backup: String },
+    RegistryRemoveEntry {
+        key: String,
+        backup: String,
+    },
     // ---- macOS (osascript … with administrator privileges) ----
     /// Moves a root-owned bundle to the invoking user's Trash.
-    TrashBundle { path: String, user: String },
+    TrashBundle {
+        path: String,
+        user: String,
+    },
     /// Removes the files a `.pkg` receipt lists, then `pkgutil --forget`.
-    PkgRemove { id: String, files: Vec<String> },
-    LaunchDaemon { label: String, verb: String },
+    PkgRemove {
+        id: String,
+        files: Vec<String>,
+    },
+    LaunchDaemon {
+        label: String,
+        verb: String,
+    },
     TmutilSnapshot,
 }
 
@@ -115,13 +180,24 @@ impl Op {
     pub fn os(&self) -> &'static str {
         use Op::*;
         match self {
-            PacmanRemove { .. } | PacmanInstall { .. } | PacmanUpgradeAll | PacmanInstallFiles { .. } | Paccache { .. } | SnapRemove { .. }
-            | SnapInstall { .. } | SnapRefresh { .. } | SnapConnect { .. } | SnapDisconnect { .. } | SnapRemoveRevision { .. }
-            | FlatpakSystem { .. } | JournalVacuum { .. } | SnapperCreate { .. } | TimeshiftCreate { .. } | InstallNetHelper { .. }
+            PacmanRemove { .. }
+            | PacmanInstall { .. }
+            | PacmanUpgradeAll
+            | PacmanInstallFiles { .. }
+            | Paccache { .. }
+            | SnapRemove { .. }
+            | SnapInstall { .. }
+            | SnapRefresh { .. }
+            | SnapConnect { .. }
+            | SnapDisconnect { .. }
+            | SnapRemoveRevision { .. }
+            | FlatpakSystem { .. }
+            | JournalVacuum { .. }
+            | SnapperCreate { .. }
+            | TimeshiftCreate { .. }
+            | InstallNetHelper { .. }
             | RemoveNetHelper => "linux",
-            RunUninstallEntry { .. } | MsiUninstall { .. } | WinService { .. } | Choco { .. } | Checkpoint { .. } | RegistryRemoveEntry { .. } => {
-                "windows"
-            }
+            RunUninstallEntry { .. } | MsiUninstall { .. } | WinService { .. } | Choco { .. } | Checkpoint { .. } | RegistryRemoveEntry { .. } => "windows",
             TrashBundle { .. } | PkgRemove { .. } | LaunchDaemon { .. } | TmutilSnapshot => "macos",
         }
     }

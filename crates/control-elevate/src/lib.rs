@@ -97,7 +97,9 @@ pub fn unix_argv(op: &Op, bin: &dyn Fn(&str) -> Result<String, Refused>) -> Resu
             v.extend(names.iter().cloned());
             one(v)
         }
-        SnapConnect { plug, slot } => one([vec!["snap".into(), "connect".into(), plug.clone()], if slot.is_empty() { vec![] } else { vec![slot.clone()] }].concat()),
+        SnapConnect { plug, slot } => {
+            one([vec!["snap".into(), "connect".into(), plug.clone()], if slot.is_empty() { vec![] } else { vec![slot.clone()] }].concat())
+        }
         SnapDisconnect { plug, slot } => {
             one([vec!["snap".into(), "disconnect".into(), plug.clone()], if slot.is_empty() { vec![] } else { vec![slot.clone()] }].concat())
         }
@@ -328,7 +330,8 @@ mod tests {
         );
         assert_eq!(split_windows_command("MsiExec.exe /X{A}"), vec!["MsiExec.exe", "/X{A}"]);
         let entry = |_: &str, quiet: bool| Some(if quiet { "\"C:\\P\\u.exe\" /S".to_string() } else { "\"C:\\P\\u.exe\"".to_string() });
-        let v = windows_argv(&Op::RunUninstallEntry { key: "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\X".into(), quiet: true }, &entry).unwrap();
+        let v = windows_argv(&Op::RunUninstallEntry { key: "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\X".into(), quiet: true }, &entry)
+            .unwrap();
         assert_eq!(v, vec![vec!["C:\\P\\u.exe".to_string(), "/S".to_string()]]);
         let v = windows_argv(&Op::WinService { name: "Spooler".into(), verb: "restart".into() }, &entry).unwrap();
         assert_eq!(v.len(), 2);

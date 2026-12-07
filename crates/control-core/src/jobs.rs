@@ -15,12 +15,28 @@ pub trait Executor: Send + Sync + 'static {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    Queued { id: u64, title: String },
-    Started { id: u64 },
-    Line { id: u64, text: String },
+    Queued {
+        id: u64,
+        title: String,
+    },
+    Started {
+        id: u64,
+    },
+    Line {
+        id: u64,
+        text: String,
+    },
     /// Fraction of steps done.
-    Progress { id: u64, fraction: f32, step: String },
-    Finished { id: u64, result: Result<(), String>, cancelled: bool },
+    Progress {
+        id: u64,
+        fraction: f32,
+        step: String,
+    },
+    Finished {
+        id: u64,
+        result: Result<(), String>,
+        cancelled: bool,
+    },
 }
 
 struct Pending {

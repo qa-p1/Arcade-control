@@ -1,0 +1,1 @@
+com.discordapp.Discord	0.0.113	stable	flathub

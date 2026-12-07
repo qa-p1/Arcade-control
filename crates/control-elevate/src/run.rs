@@ -221,7 +221,15 @@ mod registry {
         let mut buf = vec![0u16; 4096];
         let mut len = (buf.len() * 2) as u32;
         let rc = unsafe {
-            RegGetValueW(HKEY_LOCAL_MACHINE, wide(sub).as_ptr(), wide(value).as_ptr(), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len)
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                wide(sub).as_ptr(),
+                wide(value).as_ptr(),
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
         };
         if rc != 0 {
             return None;

@@ -1,0 +1,4 @@
+Name     Id                 Version Source
+-------------------------------------------
+Obsidian Obsidian.Obsidian  1.10.6  winget
+Obsidian 9NBLGGH4QWS3       Unknown msstore

@@ -33,11 +33,7 @@ pub fn score(query: &str, text: &str) -> Option<u32> {
 
 /// The best score over several fields (name first, then id, then description).
 pub fn best(query: &str, fields: &[&str]) -> Option<u32> {
-    fields
-        .iter()
-        .enumerate()
-        .filter_map(|(i, f)| score(query, f).map(|s| if i == 0 { s + 50 } else { s.saturating_sub(i as u32 * 20) }))
-        .max()
+    fields.iter().enumerate().filter_map(|(i, f)| score(query, f).map(|s| if i == 0 { s + 50 } else { s.saturating_sub(i as u32 * 20) })).max()
 }
 
 #[cfg(test)]
@@ -55,6 +51,8 @@ mod tests {
         assert!(score("obss", "OBS Studio").is_some());
         assert!(score("zz", "Zen Browser").is_none());
         assert!(score("", "x").is_some());
-        assert!(best("discord", &["Discord", "com.discordapp.Discord"]).unwrap() > best("discord", &["Vesktop", "dev.vencord.Vesktop discord client"]).unwrap());
+        assert!(
+            best("discord", &["Discord", "com.discordapp.Discord"]).unwrap() > best("discord", &["Vesktop", "dev.vencord.Vesktop discord client"]).unwrap()
+        );
     }
 }

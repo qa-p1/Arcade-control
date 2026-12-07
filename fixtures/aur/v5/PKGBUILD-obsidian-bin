@@ -1,0 +1,16 @@
+# Maintainer: someone
+pkgname=obsidian-bin
+pkgver=1.10.6
+pkgrel=1
+pkgdesc="A powerful knowledge base that works on top of a local folder of plain text Markdown files"
+arch=('x86_64')
+url="https://obsidian.md"
+license=('custom:Commercial')
+depends=('electron37')
+source=("https://github.com/obsidianmd/obsidian-releases/releases/download/v${pkgver}/obsidian-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  install -d "$pkgdir/usr/lib/obsidian"
+  cp -r obsidian-${pkgver}/resources "$pkgdir/usr/lib/obsidian/"
+}

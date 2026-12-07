@@ -1,5 +1,6 @@
 [package]
 name = "control-sources"
+description = "Arcade Control's software sources: scan, details, removal plans, search, installs and updates per OS"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +12,14 @@ publish.workspace = true
 control-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+arcade-link.workspace = true
+plist = "1"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"], optional = true }
+
+[features]
+# Off only for local cross-target checks (aws-lc needs the target's C headers).
+default = ["net"]
+net = ["dep:ureq"]
 
 [lints]
 workspace = true

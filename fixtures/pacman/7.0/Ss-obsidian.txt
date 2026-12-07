@@ -1,0 +1,6 @@
+extra/obsidian 1.10.6-1
+    A powerful knowledge base that works on top of a local folder of plain text Markdown files
+extra/zed 0.214.6-1 [installed]
+    A high-performance, multiplayer code editor from the creators of Atom and Tree-sitter
+extra/python-obsidian-dummy 0.1-2 (python-libs)
+    Test package with a group

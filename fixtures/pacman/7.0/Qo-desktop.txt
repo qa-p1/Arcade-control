@@ -1,0 +1,3 @@
+/usr/share/applications/io.github.celluloid_player.Celluloid.desktop is owned by celluloid 0.27-1
+/usr/share/applications/dev.zed.Zed.desktop is owned by zed 0.214.6-1
+/usr/share/applications/zen.desktop is owned by zen-browser-bin 1.23.4b-1

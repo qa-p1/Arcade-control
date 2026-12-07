@@ -54,7 +54,12 @@ pub enum Check {
     /// The record is gone from its source after a re-scan.
     Gone { source: SourceId, id: String },
     /// The record is present (installs, updates: at `version` if given).
-    Present { source: SourceId, id: String, #[serde(default)] version: Option<String> },
+    Present {
+        source: SourceId,
+        id: String,
+        #[serde(default)]
+        version: Option<String>,
+    },
     /// The path no longer exists.
     PathGone { path: PathBuf },
 }
@@ -62,18 +67,36 @@ pub enum Check {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "kebab-case")]
 pub enum Step {
-    Run { cmd: Cmd },
+    Run {
+        cmd: Cmd,
+    },
     /// One elevation for all ops in it (one prompt per job, SPEC §6).
-    Elevated { ops: Vec<Op> },
+    Elevated {
+        ops: Vec<Op>,
+    },
     /// Moved to the Trash, never deleted.
-    Trash { paths: Vec<PathBuf> },
+    Trash {
+        paths: Vec<PathBuf>,
+    },
     /// A Link call (Tools install/uninstall requests, an Arcade app's settings).
-    Link { app: String, action: String, #[serde(default)] input: Option<String> },
+    Link {
+        app: String,
+        action: String,
+        #[serde(default)]
+        input: Option<String>,
+    },
     /// Ask an app to quit before removing it.
-    Quit { pids: Vec<u32>, name: String },
-    Verify { checks: Vec<Check> },
+    Quit {
+        pids: Vec<u32>,
+        name: String,
+    },
+    Verify {
+        checks: Vec<Check>,
+    },
     /// A note the job log shows (e.g. "Finish in the uninstaller window").
-    Note { text: String },
+    Note {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -202,9 +225,7 @@ fn merge_ops(ops: Vec<Op>) -> Vec<Op> {
     let mut out: Vec<Op> = Vec::new();
     for op in ops {
         match (out.last_mut(), op) {
-            (Some(Op::PacmanRemove { packages: a, cascade_deps: ca }), Op::PacmanRemove { packages: b, cascade_deps: cb }) if *ca == cb => {
-                a.extend(b)
-            }
+            (Some(Op::PacmanRemove { packages: a, cascade_deps: ca }), Op::PacmanRemove { packages: b, cascade_deps: cb }) if *ca == cb => a.extend(b),
             (Some(Op::PacmanInstall { packages: a }), Op::PacmanInstall { packages: b }) => a.extend(b),
             (Some(Op::SnapRefresh { names: a }), Op::SnapRefresh { names: b }) => a.extend(b),
             (_, op) => out.push(op),

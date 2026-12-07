@@ -1,0 +1,2 @@
+zen-browser-bin 1.23.4b-1 222717542
+dbus-glib 0.114-1 789012

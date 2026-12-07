@@ -118,6 +118,9 @@ mod tests {
     fn slugs_and_wording() {
         assert_eq!(slug("Visual Studio Code"), "visual-studio-code");
         assert_eq!(slug("  OBS  Studio!! "), "obs-studio");
-        assert_eq!(couldnt("uninstall Discord", "Flatpak said it is in use", "Quit it and try again"), "Couldn't uninstall Discord. Flatpak said it is in use. Quit it and try again.");
+        assert_eq!(
+            couldnt("uninstall Discord", "Flatpak said it is in use", "Quit it and try again"),
+            "Couldn't uninstall Discord. Flatpak said it is in use. Quit it and try again."
+        );
     }
 }

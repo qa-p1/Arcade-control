@@ -1,0 +1,6 @@
+Name                                   Id                           Version      Available  Source
+-------------------------------------------------------------------------------------------------
+Microsoft Visual Studio Code (User)    Microsoft.VisualStudioCode   1.107.0      1.107.1    winget
+7-Zip 25.01 (x64 edition)              7zip.7zip                    25.01                   winget
+Steam                                  Valve.Steam                  2.10.91.91              winget
+Discord                                ARP\User\X64\Discord         1.0.9218
