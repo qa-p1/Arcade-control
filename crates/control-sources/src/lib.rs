@@ -337,14 +337,15 @@ pub fn tree_size(p: &Path) -> u64 {
 }
 
 /// Reads a fixture file from the workspace `fixtures/` folder (tests only).
-#[cfg(test)]
-pub(crate) fn fixture(rel: &str) -> String {
+#[doc(hidden)]
+pub fn fixture(rel: &str) -> String {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-#[cfg(test)]
-pub(crate) fn temp_root(tag: &str) -> PathBuf {
+/// A fresh temporary root for a test (`root/home/u` exists).
+#[doc(hidden)]
+pub fn temp_root(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("control-src-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("home/u")).unwrap();

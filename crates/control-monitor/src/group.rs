@@ -140,7 +140,9 @@ pub fn group(procs: &[Proc], hints: &Hints) -> Vec<Group> {
             continue;
         }
         // 5. Install folders of known apps (longest match).
-        if let Some((d, k, n)) = hints.by_dir.iter().filter(|(d, _, _)| exe.starts_with(d) && d.components().count() > 2).max_by_key(|(d, _, _)| d.components().count()) {
+        if let Some((d, k, n)) =
+            hints.by_dir.iter().filter(|(d, _, _)| exe.starts_with(d) && d.components().count() > 2).max_by_key(|(d, _, _)| d.components().count())
+        {
             claim(p.pid, format!("dir:{}", d.display()), n.clone(), Some(k.clone()), None, &mut owner);
             continue;
         }
@@ -262,7 +264,11 @@ mod tests {
         let mut hints = Hints::default();
         hints.by_exe.insert("zen".into(), ("pacman:zen-browser-bin".into(), "Zen Browser".into()));
         hints.locked = vec!["pipewire".into(), "Hyprland".into()];
-        procs.push(Proc { unit: Some("app-flatpak-com.spotify.Client-999.scope".into()), flatpak: Some("com.spotify.Client".into()), ..p(500, 1, "spotify", "/app/extra/spotify") });
+        procs.push(Proc {
+            unit: Some("app-flatpak-com.spotify.Client-999.scope".into()),
+            flatpak: Some("com.spotify.Client".into()),
+            ..p(500, 1, "spotify", "/app/extra/spotify")
+        });
         let g = group(&procs, &hints);
         let zen = g.iter().find(|g| g.name == "Zen Browser").unwrap();
         assert_eq!(zen.pids, vec![200, 201, 202]);
@@ -275,7 +281,12 @@ mod tests {
 
     #[test]
     fn mac_bundles_and_windows_dirs() {
-        let mut a = p(10, 1, "Discord Helper (Renderer)", "/Applications/Discord.app/Contents/Frameworks/Discord Helper (Renderer).app/Contents/MacOS/Discord Helper (Renderer)");
+        let mut a = p(
+            10,
+            1,
+            "Discord Helper (Renderer)",
+            "/Applications/Discord.app/Contents/Frameworks/Discord Helper (Renderer).app/Contents/MacOS/Discord Helper (Renderer)",
+        );
         a.bundle = Some("com.hnc.Discord".into());
         let b = p(11, 1, "Discord", "/Applications/Discord.app/Contents/MacOS/Discord");
         let c = p(12, 1, "Code.exe", "C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe");

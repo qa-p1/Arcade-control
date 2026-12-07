@@ -1,0 +1,1 @@
+[{"unit":"pipewire.service","load":"loaded","active":"active","sub":"running","description":"PipeWire Multimedia Service"},{"unit":"syncthing.service","load":"loaded","active":"active","sub":"running","description":"Syncthing - Open Source Continuous File Synchronization"}]

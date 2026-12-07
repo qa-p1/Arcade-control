@@ -87,7 +87,13 @@ impl Sampler {
         self.last = Some(now);
         self.sys.refresh_cpu_usage();
         self.sys.refresh_memory();
-        let kind = ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage().with_exe(UpdateKind::OnlyIfNotSet).with_cmd(UpdateKind::OnlyIfNotSet).with_user(UpdateKind::OnlyIfNotSet);
+        let kind = ProcessRefreshKind::nothing()
+            .with_cpu()
+            .with_memory()
+            .with_disk_usage()
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_cmd(UpdateKind::OnlyIfNotSet)
+            .with_user(UpdateKind::OnlyIfNotSet);
         self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
         if self.windows_at.map(|t| now.duration_since(t).as_secs() >= 2).unwrap_or(true) {
             self.windows = window_pids();

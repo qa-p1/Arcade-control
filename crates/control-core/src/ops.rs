@@ -68,11 +68,6 @@ pub enum Op {
     TimeshiftCreate {
         comment: String,
     },
-    /// Installs the per-app network helper (SPEC §4.3) from Control's own copy.
-    InstallNetHelper {
-        from: String,
-    },
-    RemoveNetHelper,
     // ---- Windows (`arcade-control.exe --elevated plan.json`) ----
     /// A machine-wide uninstall entry's own command line, read again from the
     /// registry by the elevated process (never taken from the plan).
@@ -194,9 +189,7 @@ impl Op {
             | FlatpakSystem { .. }
             | JournalVacuum { .. }
             | SnapperCreate { .. }
-            | TimeshiftCreate { .. }
-            | InstallNetHelper { .. }
-            | RemoveNetHelper => "linux",
+            | TimeshiftCreate { .. } => "linux",
             RunUninstallEntry { .. } | MsiUninstall { .. } | WinService { .. } | Choco { .. } | Checkpoint { .. } | RegistryRemoveEntry { .. } => "windows",
             TrashBundle { .. } | PkgRemove { .. } | LaunchDaemon { .. } | TmutilSnapshot => "macos",
         }
@@ -207,7 +200,7 @@ impl Op {
         use Op::*;
         match self {
             PacmanRemove { packages, .. } | PacmanInstall { packages } => all(packages, pkg_name, "package name"),
-            PacmanUpgradeAll | RemoveNetHelper | TmutilSnapshot => Ok(()),
+            PacmanUpgradeAll | TmutilSnapshot => Ok(()),
             PacmanInstallFiles { files } => {
                 all(files, abs_path, "package file")?;
                 match files.iter().find(|f| !(f.ends_with(".pkg.tar.zst") || f.ends_with(".pkg.tar.xz"))) {
@@ -266,13 +259,6 @@ impl Op {
                     Ok(())
                 } else {
                     Err(Refused("invalid description".into()))
-                }
-            }
-            InstallNetHelper { from } => {
-                if abs_path(from) && from.ends_with("arcade-control-net") {
-                    Ok(())
-                } else {
-                    Err(Refused("the helper must be Control's own arcade-control-net".into()))
                 }
             }
             RunUninstallEntry { key, .. } => {
@@ -364,8 +350,6 @@ impl Op {
             JournalVacuum { size_mb } => format!("journalctl --vacuum-size={size_mb}M"),
             SnapperCreate { config, description } => format!("snapper -c {config} create -d \"{description}\""),
             TimeshiftCreate { comment } => format!("timeshift --create --comments \"{comment}\""),
-            InstallNetHelper { .. } => "Install the network helper in /usr/local/libexec/arcade-control".into(),
-            RemoveNetHelper => "Remove the network helper".into(),
             RunUninstallEntry { key, .. } => format!("Run the uninstaller registered at {key}"),
             MsiUninstall { product_code } => format!("msiexec /x {product_code} /qb"),
             WinService { name, verb } => format!("Service {name}: {verb}"),
@@ -403,7 +387,6 @@ mod tests {
         assert!(Op::PkgRemove { id: "x".into(), files: vec!["/Applications/../System".into()] }.validate().is_err());
         assert!(Op::TrashBundle { path: "/Applications/Zed.app".into(), user: "me".into() }.validate().is_ok());
         assert!(Op::TrashBundle { path: "/System/Applications/Chess.app".into(), user: "me".into() }.validate().is_err());
-        assert!(Op::InstallNetHelper { from: "/tmp/evil".into() }.validate().is_err());
     }
 
     #[test]

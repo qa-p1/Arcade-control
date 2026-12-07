@@ -130,6 +130,7 @@ pub fn step_label(s: &Step) -> String {
         Step::Link { app, action, .. } => format!("Ask {app}: {action}"),
         Step::Quit { name, .. } => format!("Quit {name}"),
         Step::Verify { .. } => "Check the result".into(),
+        Step::Write { path, .. } => format!("Write {}", path.display()),
         Step::Note { text } => text.clone(),
     }
 }

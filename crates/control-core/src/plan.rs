@@ -93,6 +93,12 @@ pub enum Step {
     Verify {
         checks: Vec<Check>,
     },
+    /// Writes one of the user's own files atomically (an autostart override).
+    /// Never used for shell, desktop or compositor config (SPEC §5).
+    Write {
+        path: PathBuf,
+        text: String,
+    },
     /// A note the job log shows (e.g. "Finish in the uninstaller window").
     Note {
         text: String,

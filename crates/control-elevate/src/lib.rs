@@ -126,14 +126,6 @@ pub fn unix_argv(op: &Op, bin: &dyn Fn(&str) -> Result<String, Refused>) -> Resu
             description.clone(),
         ]),
         TimeshiftCreate { comment } => one(vec!["timeshift".into(), "--create".into(), "--comments".into(), comment.clone(), "--scripted".into()]),
-        InstallNetHelper { from } => {
-            let dst = "/usr/local/libexec/arcade-control/arcade-control-net";
-            Ok(vec![
-                vec![bin("install")?, "-Dm755".into(), "-o".into(), "root".into(), "-g".into(), "root".into(), from.clone(), dst.into()],
-                vec![bin("setcap")?, "cap_net_raw,cap_net_admin+ep".into(), dst.into()],
-            ])
-        }
-        RemoveNetHelper => one(s(&["rm", "-rf", "--", "/usr/local/libexec/arcade-control"])),
         TrashBundle { path, user } => {
             let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("App.app");
             let home = if cfg!(target_os = "macos") { format!("/Users/{user}") } else { format!("/home/{user}") };

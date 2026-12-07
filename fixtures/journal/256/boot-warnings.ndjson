@@ -1,0 +1,4 @@
+{"__REALTIME_TIMESTAMP":"1760001164123456","PRIORITY":"3","SYSLOG_IDENTIFIER":"kernel","MESSAGE":"amdgpu 0000:03:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error","_BOOT_ID":"b1"}
+{"__REALTIME_TIMESTAMP":"1760001200000000","PRIORITY":"4","SYSLOG_IDENTIFIER":"zen","_SYSTEMD_UNIT":"app-Hyprland-zen-12ab.scope","_COMM":"zen","MESSAGE":"WebGL warning: getParameter: Bad pname","_BOOT_ID":"b1"}
+{"__REALTIME_TIMESTAMP":"1760001300000000","PRIORITY":"2","SYSLOG_IDENTIFIER":"systemd-coredump","MESSAGE":"Process 4242 (obsidian) of user 1000 dumped core.","COREDUMP_EXE":"/opt/obsidian/obsidian","COREDUMP_COMM":"obsidian","_BOOT_ID":"b1"}
+{"__REALTIME_TIMESTAMP":"1760001400000000","PRIORITY":"3","SYSLOG_IDENTIFIER":"dockerd","_SYSTEMD_UNIT":"docker.service","MESSAGE":[102,97,105,108,101,100,32,116,111,32,115,116,97,114,116],"_BOOT_ID":"b1"}

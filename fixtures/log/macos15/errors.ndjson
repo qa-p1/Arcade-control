@@ -1,0 +1,2 @@
+{"timestamp":"2025-10-09 09:12:44.123456+0200","messageType":"Error","processImagePath":"\/Applications\/Discord.app\/Contents\/MacOS\/Discord","process":"Discord","subsystem":"com.hnc.Discord","category":"","eventMessage":"GPU process exited unexpectedly: exit_code=15","processID":812}
+{"timestamp":"2025-10-09 09:13:00.000000+0200","messageType":"Fault","processImagePath":"\/usr\/libexec\/trustd","process":"trustd","subsystem":"com.apple.securityd","category":"trust","eventMessage":"could not load revocation db","processID":301}
