@@ -1,0 +1,111 @@
+//! Runs plan steps for the job queue: commands through
+//! `arcade_link::process::command`, one elevation per job, Trash (never
+//! delete), Link calls, polite quits, verification by re-scan.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use control_core::jobs::Executor;
+use control_core::plan::{Check, Step};
+use control_sources::ScanCx;
+
+pub struct Exec {
+    pub cx: Arc<ScanCx>,
+}
+
+impl Executor for Exec {
+    fn run(&self, step: &Step, log: &mut dyn FnMut(&str), cancel: &AtomicBool) -> Result<(), String> {
+        match step {
+            Step::Run { cmd } => {
+                log(&format!("$ {}", cmd.display()));
+                let mut c = arcade_link::process::command(&cmd.program);
+                c.args(&cmd.args);
+                for (k, v) in &cmd.env {
+                    c.env(k, v);
+                }
+                if let Some(d) = &cmd.cwd {
+                    c.current_dir(d);
+                }
+                match control_elevate::run::stream(c, log, cancel)? {
+                    0 => Ok(()),
+                    code => Err(format!("{} exited with {code}", cmd.program)),
+                }
+            }
+            Step::Elevated { ops } => control_elevate::run::elevated(ops, log, cancel),
+            Step::Trash { paths } => {
+                let existing: Vec<_> = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).collect();
+                for p in &existing {
+                    log(&format!("Moving {} to the Trash", p.display()));
+                }
+                if existing.is_empty() {
+                    return Ok(());
+                }
+                trash::delete_all(existing).map_err(|e| format!("Couldn't move to the Trash: {e}"))
+            }
+            Step::Write { path, text } => {
+                log(&format!("Writing {}", path.display()));
+                control_core::files::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
+            }
+            Step::Link { app, action, input } => {
+                log(&format!("Asking {app}: {action}"));
+                link_call(app, action, input.as_deref(), cancel)
+            }
+            Step::Quit { pids, name } => {
+                log(&format!("Asking {name} to quit"));
+                let _ = control_monitor::quit::quit(pids, None);
+                for _ in 0..50 {
+                    if pids.iter().all(|p| !control_monitor::quit::alive(*p)) || cancel.load(Ordering::SeqCst) {
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(format!("{name} is still running. Quit it, or use Force quit in Processes, then try again."))
+            }
+            Step::Verify { checks } => verify(&self.cx, checks, log),
+            Step::Note { text } => {
+                log(text);
+                Ok(())
+            }
+        }
+    }
+}
+
+fn link_call(app: &str, action: &str, input: Option<&str>, cancel: &AtomicBool) -> Result<(), String> {
+    let loc = arcade_link::Locations::discover();
+    let me = arcade_link::PeerInfo { id: crate::ID.into(), version: crate::VERSION.into() };
+    let mut c = arcade_link::Client::connect(&loc, app, &me).map_err(|e| e.to_string())?;
+    let req = arcade_link::InvokeRequest {
+        action: action.into(),
+        inputs: input.map(|i| vec![arcade_link::Content::text("text/plain", i)]).unwrap_or_default(),
+        ..Default::default()
+    };
+    c.invoke(&req, &mut |_| {}, Some(cancel)).map(|_| ()).map_err(|e| e.to_string())
+}
+
+fn verify(cx: &ScanCx, checks: &[Check], log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let mut left = Vec::new();
+    for c in checks {
+        match c {
+            Check::PathGone { path } => {
+                if std::fs::symlink_metadata(path).is_ok() {
+                    left.push(path.display().to_string());
+                }
+            }
+            Check::Gone { source, id } | Check::Present { source, id, .. } => {
+                let Some(src) = crate::store::sources(cx.os).into_iter().find(|s| s.id() == *source) else { continue };
+                let present = src.scan(cx).map(|v| v.iter().any(|r| &r.id == id)).unwrap_or(false);
+                let want_present = matches!(c, Check::Present { .. });
+                if present != want_present {
+                    left.push(id.clone());
+                }
+            }
+        }
+    }
+    if left.is_empty() {
+        log("Checked: done.");
+        Ok(())
+    } else {
+        Err(format!("Still there after the job: {}", left.join(", ")))
+    }
+}

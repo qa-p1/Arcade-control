@@ -1,0 +1,292 @@
+//! The app's data: the merged apps index (opened from the per-source cache,
+//! refreshed in the background), updates, and plans built off the UI thread.
+
+use std::collections::BTreeMap;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+
+use control_core::cache::{Index, UpdatesFile};
+use control_core::files::{self, Dirs};
+use control_core::merge::merge;
+use control_core::model::{App, Available, Record, SourceId, Update};
+use control_core::plan::Plan;
+use control_core::protected::Protected;
+use control_core::settings::Settings;
+use control_sources::{Details, RemoveOpts, ScanCx, Source};
+
+/// Results from background work, delivered to the UI thread.
+pub enum Msg {
+    Scanned(SourceId, Result<Vec<Record>, String>),
+    ScanDone,
+    Updates(UpdatesFile),
+    Details(String, Result<Details, String>),
+    Found(String, Vec<Available>, Vec<String>),
+    Planned(String, Result<Plan, String>),
+    Other(Box<dyn FnOnce(&mut Store) + Send>),
+}
+
+pub struct Store {
+    pub cx: Arc<ScanCx>,
+    pub dirs: Dirs,
+    pub settings: Settings,
+    pub protected: Protected,
+    pub records: BTreeMap<SourceId, Vec<Record>>,
+    pub apps: Vec<App>,
+    pub updates: UpdatesFile,
+    pub scanning: usize,
+    pub errors: BTreeMap<SourceId, String>,
+    pub details: BTreeMap<String, Result<Details, String>>,
+    /// Bumped on every merge, so views know to rebuild.
+    pub gen: u64,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+pub fn sources(os: &str) -> Vec<Arc<dyn Source>> {
+    control_sources::all(os).into_iter().map(Arc::from).collect()
+}
+
+impl Store {
+    pub fn new(cx: ScanCx, dirs: Dirs, wake: Arc<dyn Fn() + Send + Sync>) -> Store {
+        let settings: Settings = files::load(&dirs.settings()).into_inner();
+        let mut protected = Protected::defaults(cx.os);
+        for p in &settings.protected_add {
+            protected.add_package(p);
+        }
+        protected.packages.retain(|p| !settings.protected_remove.contains(&p.0));
+        let (tx, rx) = channel();
+        let mut s = Store {
+            cx: Arc::new(cx),
+            dirs,
+            settings,
+            protected,
+            records: BTreeMap::new(),
+            apps: Vec::new(),
+            updates: UpdatesFile::default(),
+            scanning: 0,
+            errors: BTreeMap::new(),
+            details: BTreeMap::new(),
+            gen: 0,
+            tx,
+            rx,
+            wake,
+        };
+        s.load_cache();
+        s
+    }
+
+    /// Opens from the cache: the popup shows the last scan at once.
+    pub fn load_cache(&mut self) {
+        for src in sources(self.cx.os) {
+            let idx: Index = files::load(&self.dirs.index(src.id().as_str())).into_inner();
+            if !idx.records.is_empty() {
+                self.records.insert(src.id(), idx.records);
+            }
+        }
+        self.updates = files::load(&self.dirs.updates()).into_inner();
+        self.remerge();
+    }
+
+    pub fn remerge(&mut self) {
+        let all: Vec<Record> = self.records.values().flatten().cloned().collect();
+        let rank = |s: SourceId| self.settings.source_rank(s);
+        let mut apps = merge(all, &self.protected);
+        apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        let _ = rank;
+        self.apps = apps;
+        self.gen += 1;
+    }
+
+    pub fn sender(&self) -> (Sender<Msg>, Arc<dyn Fn() + Send + Sync>) {
+        (self.tx.clone(), self.wake.clone())
+    }
+
+    fn spawn(&self, name: &str, f: impl FnOnce(&ScanCx) -> Msg + Send + 'static) {
+        let (tx, wake) = self.sender();
+        let cx = self.cx.clone();
+        let _ = std::thread::Builder::new().name(name.into()).spawn(move || {
+            let m = f(&cx);
+            let _ = tx.send(m);
+            wake();
+        });
+    }
+
+    /// Re-scans every available source in parallel (one thread each).
+    pub fn rescan(&mut self, only: &[SourceId]) {
+        let list: Vec<Arc<dyn Source>> = sources(self.cx.os).into_iter().filter(|s| only.is_empty() || only.contains(&s.id())).collect();
+        self.scanning += list.len();
+        for src in list {
+            self.spawn("control-scan", move |cx| {
+                if !src.available(cx) {
+                    return Msg::Scanned(src.id(), Ok(Vec::new()));
+                }
+                Msg::Scanned(src.id(), src.scan(cx))
+            });
+        }
+    }
+
+    pub fn check_updates(&mut self) {
+        self.spawn("control-updates", |cx| Msg::Updates(check_updates(cx)));
+    }
+
+    pub fn load_details(&mut self, app: &App) {
+        let key = app.key.clone();
+        if self.details.contains_key(&key) {
+            return;
+        }
+        let rec = app.primary().clone();
+        self.spawn("control-details", move |cx| {
+            let src = sources(cx.os).into_iter().find(|s| s.id() == rec.source);
+            Msg::Details(key, src.map(|s| s.details(cx, &rec)).unwrap_or_else(|| Err("unknown source".into())))
+        });
+    }
+
+    pub fn search(&mut self, q: &str) {
+        let q = q.to_string();
+        let order = self.settings.source_order.clone();
+        self.spawn("control-search", move |cx| {
+            let mut found = Vec::new();
+            let mut errs = Vec::new();
+            let mut list = sources(cx.os);
+            list.sort_by_key(|s| order.iter().position(|o| *o == s.id()).unwrap_or(99));
+            for s in list.iter().filter(|s| s.available(cx)) {
+                match s.search(cx, &q) {
+                    Ok(v) => found.extend(v),
+                    Err(e) if e.contains("not supported") => {}
+                    Err(e) => errs.push(format!("{}: {e}", s.id().label())),
+                }
+            }
+            Msg::Found(q, found, errs)
+        });
+    }
+
+    /// Builds the removal plan for apps (grouped per source of their primary record).
+    pub fn plan_remove(&mut self, tag: &str, apps: &[App], data: bool) {
+        let recs: Vec<Record> = apps.iter().map(|a| a.primary().clone()).collect();
+        let tag = tag.to_string();
+        self.spawn("control-plan", move |cx| Msg::Planned(tag, plan_remove(cx, &recs, data)));
+    }
+
+    pub fn plan_install(&mut self, tag: &str, pkg: Available) {
+        let tag = tag.to_string();
+        self.spawn("control-plan", move |cx| {
+            let src = sources(cx.os).into_iter().find(|s| s.id() == pkg.source);
+            Msg::Planned(tag, src.map(|s| s.plan_install(cx, &pkg)).unwrap_or_else(|| Err("unknown source".into())))
+        });
+    }
+
+    pub fn plan_update(&mut self, tag: &str, ups: Vec<Update>) {
+        let tag = tag.to_string();
+        self.spawn("control-plan", move |cx| Msg::Planned(tag, plan_update(cx, &ups)));
+    }
+
+    /// Runs `f` off the UI thread and applies its result on the UI thread.
+    pub fn background(&self, f: impl FnOnce(&ScanCx) -> Box<dyn FnOnce(&mut Store) + Send> + Send + 'static) {
+        self.spawn("control-work", move |cx| Msg::Other(f(cx)));
+    }
+
+    /// Applies finished background work; returns the messages the UI wants too.
+    pub fn poll(&mut self) -> Vec<Msg> {
+        let mut out = Vec::new();
+        while let Ok(m) = self.rx.try_recv() {
+            match m {
+                Msg::Scanned(id, r) => {
+                    self.scanning = self.scanning.saturating_sub(1);
+                    match r {
+                        Ok(recs) => {
+                            self.errors.remove(&id);
+                            let _ = files::save(&self.dirs.index(id.as_str()), &Index { source: Some(id), scanned_at: crate::now_ms(), records: recs.clone() });
+                            if recs.is_empty() {
+                                self.records.remove(&id);
+                            } else {
+                                self.records.insert(id, recs);
+                            }
+                        }
+                        Err(e) => {
+                            self.errors.insert(id, e);
+                        }
+                    }
+                    self.remerge();
+                    if self.scanning == 0 {
+                        out.push(Msg::ScanDone);
+                    }
+                }
+                Msg::Updates(u) => {
+                    let _ = files::save(&self.dirs.updates(), &u);
+                    self.updates = u;
+                }
+                Msg::Details(k, d) => {
+                    self.details.insert(k, d);
+                }
+                Msg::Other(f) => f(self),
+                m => out.push(m),
+            }
+        }
+        out
+    }
+
+    pub fn update_for(&self, app: &App) -> Option<&Update> {
+        self.updates.updates.iter().find(|u| app.records.iter().any(|r| r.source == u.source && r.id == u.id))
+    }
+
+    pub fn save_settings(&self) {
+        let _ = files::save(&self.dirs.settings(), &self.settings);
+    }
+}
+
+pub fn plan_remove(cx: &ScanCx, recs: &[Record], data: bool) -> Result<Plan, String> {
+    let mut by: BTreeMap<SourceId, Vec<Record>> = BTreeMap::new();
+    for r in recs {
+        by.entry(r.source).or_default().push(r.clone());
+    }
+    let list = sources(cx.os);
+    let mut plans = Vec::new();
+    for (sid, rs) in by {
+        let s = list.iter().find(|s| s.id() == sid).ok_or("unknown source")?;
+        plans.push(s.plan_remove(cx, &rs, RemoveOpts { data })?);
+    }
+    let title = if recs.len() == 1 { format!("Uninstall {}", recs[0].name) } else { format!("Uninstall {} apps", recs.len()) };
+    Ok(Plan::combine(&title, plans))
+}
+
+pub fn plan_update(cx: &ScanCx, ups: &[Update]) -> Result<Plan, String> {
+    let mut by: BTreeMap<SourceId, Vec<Update>> = BTreeMap::new();
+    for u in ups {
+        by.entry(u.source).or_default().push(u.clone());
+    }
+    let list = sources(cx.os);
+    let mut plans = Vec::new();
+    for (sid, us) in by {
+        let s = list.iter().find(|s| s.id() == sid).ok_or("unknown source")?;
+        plans.push(s.plan_update(cx, &us)?);
+    }
+    let title = if ups.len() == 1 { format!("Update {}", ups[0].name) } else { format!("Update {} apps", ups.len()) };
+    Ok(Plan::combine(&title, plans))
+}
+
+/// Every source's update check (the daily check and the Updates page).
+pub fn check_updates(cx: &ScanCx) -> UpdatesFile {
+    let list = sources(cx.os);
+    let results: Vec<(SourceId, Result<Vec<Update>, String>)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = list
+            .iter()
+            .filter(|s| s.available(cx))
+            .map(|s| {
+                let s = s.clone();
+                sc.spawn(move || (s.id(), s.updates(cx)))
+            })
+            .collect();
+        hs.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    let mut ups = Vec::new();
+    let mut errs = Vec::new();
+    for (id, r) in results {
+        match r {
+            Ok(v) => ups.extend(v),
+            Err(e) if e.contains("not supported") => {}
+            Err(e) => errs.push((id, e)),
+        }
+    }
+    UpdatesFile::new(crate::now_ms(), ups, errs)
+}

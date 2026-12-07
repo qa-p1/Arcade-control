@@ -1,22 +1,20 @@
 //! Quit (polite) and Force quit (SPEC §4.3). Locked processes are refused by
 //! the caller before anything reaches here.
 
-use std::path::Path;
-
 /// Asks the processes' app to close: Hyprland `closewindow` for windows it
 /// knows, `SIGTERM` otherwise (Linux); `WM_CLOSE` to their windows, then
 /// `taskkill` without /f (Windows); AppleScript `quit` for bundles, `SIGTERM`
 /// otherwise (macOS).
-pub fn quit(pids: &[u32], bundle: Option<&Path>) -> Result<(), String> {
+pub fn quit(pids: &[u32], bundle_id: Option<&str>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    if let Some(b) = bundle {
-        let script = format!("tell application \"{}\" to quit", b.display().to_string().replace('\\', "\\\\").replace('"', "\\\""));
+    if let Some(b) = bundle_id.filter(|b| b.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')) {
+        let script = format!("tell application id \"{b}\" to quit");
         let o = arcade_link::process::command("osascript").args(["-e", &script]).output().map_err(|e| e.to_string())?;
         if o.status.success() {
             return Ok(());
         }
     }
-    let _ = bundle;
+    let _ = bundle_id;
     #[cfg(unix)]
     {
         #[cfg(target_os = "linux")]
