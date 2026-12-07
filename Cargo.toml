@@ -1,0 +1,47 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/control-core",
+  "crates/control-sources",
+  "crates/control-monitor",
+  "crates/control-system",
+  "crates/control-storage",
+  "crates/control-elevate",
+  "crates/arcade-control",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/qa-p1/Arcade-control"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+control-core = { path = "crates/control-core" }
+control-sources = { path = "crates/control-sources" }
+control-monitor = { path = "crates/control-monitor" }
+control-system = { path = "crates/control-system" }
+control-storage = { path = "crates/control-storage" }
+control-elevate = { path = "crates/control-elevate" }
+arcade-link = { git = "https://github.com/qa-p1/Arcade-Link", tag = "v1.2.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[workspace.lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"
+field_reassign_with_default = "allow"
+large_enum_variant = "allow"
