@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcade Control mockup</title>
+<meta name="claude:search" content="An interactive mockup of Arcade Control, a keyboard-first app manager and task manager for Linux, Windows and macOS. Click through every screen: the Super+U apps popup, the Super+Shift+U processes popup, and the full app with updates, discover, startup and services, storage, cleanup, system info, logs and settings. It looks like a shipped desktop app in the Arcade design kit, like a Spotlight launcher crossed with a package manager and a system monitor.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a shipped product mock-up, reviewed screen by screen before building
+   IDEA a real Arcade app window on a desk, with a screen index beside it like a design review board
+   PICTURE the live Control window itself, typeable, at true size (scaled to fit)
+   COLOUR Arcade kit neutrals and status colours; Control accent: crate orange (proposed)
+   TYPE Inter only, kit scale: 13 body, 12 small, 11.5 caption, 16 title-sm, 21 title
+   LAYOUT screen list left (sticky), window stage right, notes under it; phone: list becomes a scrolling row */
+:root{color-scheme:light dark;
+--bg:light-dark(#f6f7f9,#111317);--panel:light-dark(#fff,#16181d);--sunken:light-dark(#f1f3f5,#1b1e24);--hover:light-dark(#eceef1,#22262d);
+--line:light-dark(#e3e6ea,#262a31);--line2:light-dark(#d3d7dd,#323741);--text:light-dark(#16191f,#e6e8ec);--muted:light-dark(#5f6672,#9097a2);--faint:light-dark(#8b929c,#656b76);
+--ok:light-dark(#168a4c,#5fd08f);--oks:light-dark(#e5f4ec,#1b2d23);--warn:light-dark(#a8700a,#e8b04b);--warns:light-dark(#fbf1dc,#2d2617);--dan:light-dark(#c43d3d,#f07a7a);--dans:light-dark(#fbe9e9,#2f1c1e);
+--ac:light-dark(#c2410c,#fb923c);--act:light-dark(#fff,#0b0d10);--acs:light-dark(#fbeee6,#33231a);
+--pop:light-dark(0 12px 40px #10141a24,0 16px 48px #0008);--desk:light-dark(#e9ecf0,#0b0c0f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--text);font:13px/20px Inter,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit}
+kbd{font:500 11.5px/16px Inter,system-ui,sans-serif;display:inline-block;min-width:22px;height:20px;padding:2px 6px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:5px;background:var(--panel);color:var(--muted);text-align:center;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:end;justify-content:space-between;padding:28px max(4vw,16px) 18px}
+.top h1{margin:0;font-size:clamp(26px,3.4vw,40px);line-height:1.05;letter-spacing:-.02em;font-weight:600;display:flex;align-items:center;gap:12px}
+.mark{width:36px;height:36px;border-radius:9px;background:var(--ac);display:grid;place-items:center;flex:none}
+.top p{margin:6px 0 0;color:var(--muted);font-size:14px;max-width:64ch}
+.seg{display:inline-flex;background:var(--sunken);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:0;background:none;height:32px;padding:0 14px;border-radius:7px;cursor:pointer;font-weight:500;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--text);box-shadow:0 1px 2px #10141a1a}
+.seg button:focus-visible,.scr:focus-visible,.closed button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.ctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ctl small{color:var(--faint)}
+</style>
+<header class="top">
+  <div>
+    <h1><span class="mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></span>Arcade Control</h1>
+    <p>Apps, processes, startup and services, storage and system info in one keyboard-first app. Pick a screen on the left, or click into the window and use the keys.</p>
+  </div>
+  <div class="ctl"><small>Sample data for</small>
+    <div class="seg" id="os" role="group" aria-label="Operating system">
+      <button data-os="linux" aria-pressed="true">Linux</button><button data-os="windows" aria-pressed="false">Windows</button><button data-os="macos" aria-pressed="false">macOS</button>
+    </div>
+  </div>
+</header>
+
+<style>
+.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;padding:0 max(4vw,16px) 40px;align-items:start}
+.idx{position:sticky;top:12px;display:flex;flex-direction:column;gap:2px;max-height:calc(100vh - 24px);overflow:auto;padding-bottom:8px}
+.idx h3{margin:14px 8px 4px;font-size:12px;font-weight:600;color:var(--faint)}
+.idx h3:first-child{margin-top:0}
+.scr{display:flex;gap:10px;align-items:center;border:0;background:none;text-align:left;padding:6px 8px;border-radius:7px;cursor:pointer;color:var(--muted)}
+.scr:hover{background:var(--hover)}
+.scr[aria-current=true]{background:var(--acs);color:var(--text);font-weight:500}
+.scr b{font-weight:500;color:var(--faint);font-size:11.5px;width:18px;text-align:right;flex:none}
+.stage{background:var(--desk);border:1px solid var(--line);border-radius:14px;padding:clamp(12px,2.5vw,32px);overflow:hidden;position:relative}
+.fit{transform-origin:top left}
+.notes{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px;margin-top:18px}
+.notes h2{margin:0 0 6px;font-size:21px;line-height:26px;font-weight:600;letter-spacing:-.015em}
+.notes p{margin:0 0 8px;font-size:14px;line-height:22px;color:var(--muted);max-width:70ch}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;align-content:start;font-size:13px}
+.keys span{color:var(--muted)}
+.keys h4{grid-column:1/-1;margin:4px 0 0;font-size:12px;color:var(--faint);font-weight:600}
+.sample{color:var(--faint);font-size:12px;margin-top:10px}
+@media (max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.idx{position:static;flex-direction:row;overflow-x:auto;max-height:none;gap:4px}.idx h3{display:none}.scr{flex:none;white-space:nowrap;border:1px solid var(--line)}.notes{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main class="wrap">
+  <nav class="idx" id="idx" aria-label="Screens"></nav>
+  <section>
+    <div class="stage" id="stage"><div class="fit" id="fit"></div></div>
+    <div class="notes">
+      <div><h2 id="nt"></h2><div id="nb"></div><p class="sample">Sample data. The Linux lists mirror a CachyOS + Hyprland + Caelestia setup; hardware figures and the Windows and macOS lists are illustrative.</p></div>
+      <div class="keys" id="keys"></div>
+    </div>
+  </section>
+</main>
+
+<style>
+.win{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--pop);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.win.popup{width:880px;height:540px}
+.win.full{width:1180px;height:740px;flex-direction:row}
+.side{width:212px;flex:none;background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 10px;overflow:auto}
+.brand{display:flex;gap:10px;align-items:center;font-weight:600;font-size:14px;padding:4px 6px 10px}
+.tile{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;flex:none;font-weight:600;font-size:12px;color:#fff}
+.navh{font-size:11.5px;font-weight:500;color:var(--faint);padding:10px 10px 4px}
+.nav{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:7px;color:var(--muted);cursor:pointer;font-weight:500}
+.nav:hover{background:var(--hover)}
+.nav.on{background:var(--acs);color:var(--text)}
+.nav .n{margin-left:auto;font-size:11.5px;color:var(--faint)}
+.nav.on .n{color:var(--ac)}
+.sfoot{margin-top:auto;padding:8px 6px 0;border-top:1px solid var(--line);font-size:12px;color:var(--faint);display:flex;justify-content:space-between}
+.main{flex:1;display:flex;flex-direction:column;min-height:0}
+.srch{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px 0 14px;border-bottom:1px solid var(--line)}
+.srch .q{flex:1;font-size:15px;white-space:nowrap;overflow:hidden;display:flex;align-items:center;gap:2px;height:44px}
+.srch .ph{color:var(--faint)}
+.caret{display:inline-block;flex:none;width:1.5px;height:18px;background:var(--ac);margin-left:1px;animation:bl 1s steps(1) infinite}
+@keyframes bl{50%{opacity:0}}
+.stat{font-size:12px;color:var(--muted);white-space:nowrap;display:flex;gap:12px}
+.stat b{font-weight:500;color:var(--text)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:999px;background:var(--sunken);border:1px solid var(--line);font-size:11.5px;font-weight:500;color:var(--muted);white-space:nowrap;cursor:pointer}
+.chip.ac{background:var(--acs);border-color:transparent;color:var(--ac)}
+.chip.ok{background:var(--oks);border-color:transparent;color:var(--ok)}
+.chip.warn{background:var(--warns);border-color:transparent;color:var(--warn)}
+.chip.dan{background:var(--dans);border-color:transparent;color:var(--dan)}
+.chip.sm{height:18px;padding:0 6px;vertical-align:1px}
+.body{flex:1;display:flex;min-height:0}
+.list{flex:1.08;overflow:auto;padding:6px;border-right:1px solid var(--line)}
+.pane{flex:1;overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.sec{font-size:11.5px;font-weight:500;color:var(--faint);padding:8px 10px 4px}
+.row{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 10px 6px 12px;border-radius:7px;position:relative;cursor:pointer}
+.row.kid{min-height:34px;padding-left:56px;font-size:12px}
+.row:hover{background:var(--hover)}
+.row.sel{background:var(--acs)}
+.row.sel::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--ac)}
+.ico{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;flex:none;font-weight:600;font-size:13px;color:#fff}
+.tw{width:14px;color:var(--faint);flex:none;text-align:center}
+.rt{flex:1;min-width:0}
+.rt b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt>span{display:block;font-size:12px;line-height:18px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rm{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none;font-size:12px;color:var(--muted);white-space:nowrap}
+.cols{display:flex;gap:0;flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cols span{width:64px;text-align:right;white-space:nowrap}
+.cols span.hot{color:var(--ac);font-weight:500}
+.src{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;color:var(--muted)}
+.src i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+.bar{height:4px;border-radius:4px;background:var(--line);overflow:hidden;width:100%}
+.bar>i{display:block;height:100%;background:var(--ac);border-radius:4px;transition:width .3s}
+.rowbar{position:absolute;left:12px;right:10px;bottom:4px}
+.strip{flex:none;border-top:1px solid var(--line);padding:6px 14px;display:flex;gap:16px;align-items:center;font-size:12px;color:var(--muted);background:var(--bg)}
+.strip .j{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.strip .j .bar{width:90px;flex:none}
+.strip .j b{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.hint{height:28px;flex:none;border-top:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 12px;font-size:11.5px;font-weight:500;color:var(--faint);white-space:nowrap;overflow:hidden}
+.hint kbd{height:18px;padding:0 5px;line-height:15px;margin-right:4px}
+.ph1{display:flex;gap:12px;align-items:center}
+.ph1 .ico{width:52px;height:52px;border-radius:13px;font-size:20px}
+.ph1 h4{margin:0;font-size:16px;line-height:22px;font-weight:600}
+.ph1 p{margin:0;font-size:12px;color:var(--muted)}
+.h4{margin:0;font-size:16px;line-height:22px;font-weight:600}
+.sub{margin:2px 0 0;color:var(--muted);font-size:12px}
+.kv{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 12px;font-size:12.5px;margin:0}
+.kv dt{color:var(--faint)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.mono{font-family:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;font-size:12px;line-height:18px}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel)}
+.card.s{background:var(--sunken);border-color:transparent}
+.card.dan{background:var(--dans);border-color:transparent}
+.card.warn{background:var(--warns);border-color:transparent}
+.card h5{margin:0 0 4px;font-size:13px;font-weight:600}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.btn{height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--line2);background:var(--panel);font-weight:500;font-size:12.5px;display:inline-flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap}
+.btn.p{background:var(--ac);color:var(--act);border-color:transparent}
+.btn.d{background:var(--dan);color:#fff;border-color:transparent}
+.btn.sm{height:28px}
+.btn kbd{height:18px;padding:0 5px;line-height:15px;background:transparent;border-color:currentColor;color:inherit;opacity:.75}
+.chk{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.box{width:16px;height:16px;border-radius:5px;border:1.5px solid var(--line2);flex:none;margin-top:2px;display:grid;place-items:center}
+.box.on{background:var(--ac);border-color:var(--ac)}
+.box.on::after{content:"";width:8px;height:4px;border-left:2px solid var(--act);border-bottom:2px solid var(--act);transform:rotate(-45deg) translate(1px,-1px)}
+.pre{background:var(--sunken);border-radius:7px;padding:10px 12px;overflow:auto;white-space:pre;flex:1;min-height:120px}
+.add{color:var(--ok)}
+.inp{height:32px;border:1px solid var(--line2);border-radius:7px;background:var(--sunken);display:flex;align-items:center;padding:0 10px;font-size:13px}
+.inp.f{border-color:var(--ac);box-shadow:0 0 0 2px var(--acs)}
+.opt{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:9px;cursor:pointer}
+.opt.on{border-color:var(--ac);background:var(--acs)}
+.radio{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line2);flex:none}
+.opt.on .radio{border:5px solid var(--ac)}
+.toast{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);background:var(--text);color:var(--panel);padding:8px 14px;border-radius:9px;font-weight:500;font-size:12.5px;box-shadow:var(--pop);white-space:nowrap;z-index:3}
+.empty{margin:auto;text-align:center;color:var(--muted);max-width:320px}
+.empty b{display:block;color:var(--text);font-size:14px;margin-bottom:4px}
+.closed{display:grid;place-items:center;height:540px;width:880px;color:var(--muted);text-align:center}
+.closed button{margin-top:12px}
+.spark{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.sp{background:var(--sunken);border-radius:9px;padding:8px 10px}
+.sp small{display:flex;justify-content:space-between;font-size:11.5px;color:var(--faint);font-weight:500}
+.sp b{font-size:15px;font-weight:600}
+.sp svg{display:block;width:100%;height:34px;margin-top:4px}
+.perm{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.perm:last-child{border-bottom:0}
+.perm .rt>span{font-size:11.5px}
+.sw{width:32px;height:18px;border-radius:999px;background:var(--line2);position:relative;flex:none;cursor:pointer}
+.sw::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .12s}
+.sw.on{background:var(--ac)}.sw.on::after{left:16px}
+.page{flex:1;overflow:auto;padding:22px 26px;display:flex;flex-direction:column;gap:16px}
+.ph{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.ph h2{margin:0;font-size:21px;line-height:26px;font-weight:600;letter-spacing:-.015em}
+.ph p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.grp{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.grp .gh{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 14px;background:var(--bg);border-bottom:1px solid var(--line);font-weight:600;font-size:13px}
+.grp .gh span{font-weight:500;color:var(--faint);font-size:12px}
+.li{display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line);min-height:50px}
+.li:last-child{border-bottom:0}
+.cats{display:flex;gap:8px;flex-wrap:wrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.cards .card{display:flex;gap:12px;align-items:flex-start;padding:12px}
+.meter{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px}
+.meter i{display:block;height:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.legend i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{text-align:left;font-weight:500;color:var(--faint);padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td.r,.tbl th.r{text-align:right;font-variant-numeric:tabular-nums}
+.set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.set:last-child{border-bottom:0}
+.set .d{grid-column:1;font-size:12px;color:var(--muted)}
+.set .c{grid-row:1/3;grid-column:2}
+.tm{display:flex;height:64px;gap:2px;border-radius:9px;overflow:hidden}
+.tm div{display:flex;align-items:flex-end;padding:5px 7px;font-size:11.5px;font-weight:500;color:#fff;overflow:hidden;white-space:nowrap}
+.du{display:flex;align-items:center;gap:12px;padding:7px 14px;border-bottom:1px solid var(--line);font-size:12.5px;position:relative}
+.du.sel{background:var(--acs)}
+.du .nm{width:170px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.du .bb{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.du .bb i{display:block;height:100%;background:var(--ac)}
+.du .sz{width:70px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.hw{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.hw .card b{display:block;font-weight:500}
+.hw .card small{display:block;color:var(--muted);font-size:12px}
+.sens{display:grid;grid-template-columns:110px minmax(0,1fr) 64px;gap:6px 12px;align-items:center;font-size:12.5px}
+.sens .bb{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.sens .bb i{display:block;height:100%}
+.sens span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.log{display:grid;grid-template-columns:58px 52px 120px minmax(0,1fr);gap:10px;padding:6px 14px;border-bottom:1px solid var(--line);font-size:12px;align-items:baseline}
+.log .msg{font-family:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv{font-size:11px;font-weight:600;border-radius:4px;padding:0 5px;text-align:center}
+.lv.e{background:var(--dans);color:var(--dan)}.lv.w{background:var(--warns);color:var(--warn)}.lv.i{background:var(--sunken);color:var(--muted)}
+</style>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mb=n=>n>=1000?(n/1000).toFixed(1)+' GB':n>=1?(Math.round(n*10)/10)+' MB':Math.round(n*1000)+' kB';
+const kbs=n=>n>=1000?(n/1000).toFixed(1)+' MB/s':n>0?Math.round(n)+' kB/s':'—';
+const ICON_CTL=`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>`;
+
+/* ---------- sources ---------- */
+const SRC={pacman:['pacman','#3b82f6'],aur:['AUR','#8b5cf6'],flatpak:['Flatpak','#0ea5e9'],appimage:['AppImage','#d97706'],snap:['Snap','#e95420'],arcade:['Arcade','#c2410c'],cargo:['cargo','#b45309'],pipx:['pipx','#16a34a'],npm:['npm','#dc2626'],manual:['Manual','#6b7280'],
+ winget:['winget','#2563eb'],store:['Store','#0ea5e9'],scoop:['Scoop','#16a34a'],choco:['Chocolatey','#8b5a2b'],installer:['Installer','#6b7280'],portable:['Portable','#9ca3af'],
+ mas:['App Store','#0ea5e9'],cask:['Homebrew cask','#d97706'],brew:['Homebrew','#b45309'],bundle:['App bundle','#6b7280'],pkg:['Installer pkg','#8b5cf6']};
+const OSSRC={linux:['pacman','aur','flatpak','appimage','snap','arcade','cargo','pipx','npm','manual'],windows:['winget','store','scoop','choco','installer','portable','arcade','cargo','pipx','npm'],macos:['mas','cask','brew','bundle','pkg','arcade','cargo','pipx','npm']};
+const TONE=['#2563eb','#7c3aed','#0891b2','#c2410c','#16a34a','#db2777','#4f46e5','#0d9488','#9333ea','#ea580c','#475569'];
+const tone=s=>TONE[[...s].reduce((a,c)=>a+c.charCodeAt(0),0)%TONE.length];
+const ARC={'arcade.box':'#724fff','arcade.find':'#517e0e','arcade.lens':'#1e7e72','arcade.look':'#1268f4','arcade.wheel':'#9e6506','arcade.clipboard':'#d91676','arcade.shelf':'#bf13d8','arcade.tools':'#16884b'};
+
+/* ---------- sample apps ---------- */
+const A=(n,id,src,ver,size,desc,x={})=>({n,id,src,ver,size,desc,kind:'app',...x});
+const PERM_DISCORD=[['Network','Internet access',1],['Your files','Downloads folder only',1],['Home folder','Read and write',0],['Microphone and audio','PulseAudio socket',1],['Screen sharing','Through the portal, asks each time',1],['Devices','Webcam and other devices',1],['Notifications','Desktop notifications',1]];
+const DATA={
+linux:[
+ A('Zen Browser','zen-browser-bin','aur','1.23.4b',212,'Firefox-based browser built for focus',{upd:'1.23.5b',run:1,data:[['~/.zen',2100],['~/.cache/zen',640]],deps:['gtk3','libxt','ffmpeg'],date:'18 Nov',logs:[['W','2 h ago','GPU process restarted (GL context lost)']]}),
+ A('Discord','com.discordapp.Discord','flatpak','0.0.112',350,'Chat for communities and friends',{upd:'0.0.113',run:1,inst:'user',data:[['~/.var/app/com.discordapp.Discord',1200]],date:'2 Oct',perms:PERM_DISCORD,logs:[['E','Yesterday 23:10','Crashed (SIGSEGV in libGLX) · report saved'],['W','Today 00:02','Update helper couldn\'t reach the server']]}),
+ A('Nautilus','nautilus','pacman','49.2',9.8,'Files: access and organize files',{run:1,deps:['gtk4','libadwaita','tracker3'],reqBy:['nautilus-share'],date:'14 Sep'}),
+ A('Celluloid','celluloid','pacman','0.27',2.1,'Simple GTK frontend for mpv',{data:[['~/.config/celluloid',0.02]],date:'14 Sep'}),
+ A('ONLYOFFICE','onlyoffice-bin','aur','9.1.0',988,'Office suite: documents, sheets, slides',{upd:'9.1.1',data:[['~/.local/share/onlyoffice',85]],date:'21 Sep'}),
+ A('Papers','papers','pacman','49.1',6.4,'Read PDF documents',{date:'14 Sep'}),
+ A('Loupe','loupe','pacman','49.0',4.7,'Image viewer',{date:'14 Sep'}),
+ A('Zed','zed','pacman','0.214.6',312,'High-performance code editor',{upd:'0.215.2',run:1,data:[['~/.config/zed',0.4],['~/.local/share/zed',410]],deps:['vulkan-icd-loader','alsa-lib'],date:'3 Oct'}),
+ A('OBS Studio','obs-studio','pacman','32.0.2',31,'Record and stream your screen',{data:[['~/.config/obs-studio',3.2]],date:'9 Nov'}),
+ A('T3 Code','~/Applications/T3-Code.AppImage','appimage','0.9.8',184,'Self-updating AppImage in ~/Applications',{run:1,data:[['~/.config/t3code',22]],date:'30 Nov',logs:[['E','Today 00:31','Not responding for 40 s; 2 orphaned processes left behind']]}),
+ A('AB Download Manager','~/.local/share/applications/abdm.desktop','manual','1.6.4',96,'Installed by its own installer in ~/.local/share/ABDM',{uninstaller:'~/.local/share/ABDM/uninstall.sh',auto:true,date:'11 Nov'}),
+ A('Arcade Box','arcade.box','arcade','1.2.0',148,'File, media, text, web and system tasks',{arcade:'arcade.box',run:1,auto:true,date:'2 Dec'}),
+ A('Arcade Find','arcade.find','arcade','1.1.1',21,'Press a shortcut, type, any file shows up',{arcade:'arcade.find',run:1,auto:true,date:'1 Dec'}),
+ A('Arcade Tools','arcade.tools','arcade','1.1.7',62,'The optional home for the Arcade apps',{arcade:'arcade.tools',run:1,auto:true,date:'2 Dec'}),
+ A('Kitty','kitty','pacman','0.44.0',28,'Fast, GPU-based terminal',{core:true,run:1,date:'14 Sep'}),
+ A('ripgrep','ripgrep','cargo','14.1.1',5.4,'rg: recursively search directories',{kind:'cli',date:'7 Oct'}),
+ A('fzf','fzf','pacman','0.66.0',3.9,'Command-line fuzzy finder',{kind:'cli',date:'7 Dec'}),
+ A('yt-dlp','yt-dlp','pipx','2025.11.12',9.1,'Download video and audio',{kind:'cli',upd:'2025.12.02',date:'1 Oct'}),
+ A('linux-cachyos','linux-cachyos','pacman','6.18.1-2',148,'The CachyOS kernel',{kind:'system',core:true,upd:'6.18.2-1',reqBy:['linux-cachyos-headers'],date:'4 Dec'}),
+ A('Hyprland','hyprland','pacman','0.56.0',14,'Dynamic tiling Wayland compositor',{kind:'system',core:true,reqBy:['caelestia-shell','xdg-desktop-portal-hyprland'],date:'28 Nov'}),
+],
+windows:[
+ A('Discord','Discord','installer','1.0.9218',412,'Per-user installer in AppData\\Local\\Discord',{upd:'1.0.9219',run:1,auto:true,data:[['%APPDATA%\\discord',1100]],uninstaller:'Update.exe --uninstall',date:'2 Oct',logs:[['E','Yesterday 23:10','Application Error 1000: Discord.exe faulting module d3d11.dll']]}),
+ A('Visual Studio Code','Microsoft.VisualStudioCode','winget','1.107.0',398,'Code editor',{upd:'1.107.1',run:1,date:'11 Nov'}),
+ A('Spotify','SpotifyAB.SpotifyMusic','store','1.2.77',305,'Music streaming',{run:1,auto:true,date:'9 Oct',perms:[['Microphone','Not requested',0],['Background apps','Allowed to run in the background',1],['Notifications','Allowed',1]]}),
+ A('7-Zip','7zip.7zip','winget','25.01',6.1,'File archiver',{date:'1 Sep'}),
+ A('Steam','Steam','installer','2.10',540,'Games and community',{auto:true,run:1,data:[['C:\\Program Files (x86)\\Steam\\steamapps',182000]],date:'12 Aug'}),
+ A('3uTools','3uTools','installer','3.21',620,'iOS device manager',{date:'30 Nov'}),
+ A('Python 3.13','python','scoop','3.13.1',112,'Python runtime (Scoop)',{kind:'cli',date:'4 Oct'}),
+ A('Arcade Box','arcade.box','arcade','1.2.0',161,'File, media, text, web and system tasks',{arcade:'arcade.box',run:1,auto:true,date:'2 Dec'}),
+ A('Microsoft Edge','Microsoft.Edge','winget','143.0',620,'Built into Windows',{kind:'system',core:true,date:'5 Dec'}),
+],
+macos:[
+ A('Discord','com.hnc.Discord','cask','0.0.364',380,'Installed with brew install --cask discord',{upd:'0.0.365',run:1,data:[['~/Library/Application Support/discord',900]],date:'2 Oct',perms:[['Microphone','Allowed',1],['Camera','Allowed',1],['Screen recording','Allowed',1],['Accessibility','Not allowed',0]]}),
+ A('Things 3','904280696','mas','3.22',72,'From the App Store',{date:'5 Sep'}),
+ A('Zed','dev.zed.Zed','bundle','0.214.6',330,'Dragged from a disk image into /Applications',{upd:'0.215.2',run:1,data:[['~/Library/Application Support/Zed',380]],date:'3 Oct'}),
+ A('Raycast','com.raycast.macos','cask','1.104',140,'Launcher',{run:1,auto:true,date:'1 Sep'}),
+ A('Logi Options+','com.logi.optionsplus','pkg','1.92',410,'Installed by a .pkg; has its own uninstaller',{uninstaller:'/Applications/Utilities/LogiOptionsPlus Uninstaller.app',auto:true,date:'20 Aug'}),
+ A('Arcade Look','arcade.look','arcade','1.1.3',58,'Press Space, see anything',{arcade:'arcade.look',run:1,auto:true,date:'1 Dec'}),
+ A('ripgrep','ripgrep','brew','14.1.1',6.0,'rg: recursively search directories',{kind:'cli',date:'7 Oct'}),
+ A('Safari','com.apple.Safari','bundle','26.1',0,'Part of macOS',{kind:'system',core:true,date:'—'}),
+]};
+const AVAIL={
+linux:[['OBS Studio','com.obsproject.Studio','flatpak','32.0.3',412],['OBS Studio (git)','obs-studio-git','aur','r11904',33],['obs-vkcapture','obs-vkcapture','pacman','1.5.2',0.4],['Krita','krita','pacman','5.2.11',230],['Krita','org.kde.krita','flatpak','5.2.11',520],['Blender','blender','pacman','4.5.4',420],['Obsidian','md.obsidian.Obsidian','flatpak','1.10.3',380],['Obsidian','obsidian','aur','1.10.3',290],['Bottles','com.usebottles.bottles','flatpak','51.24',96],['VLC','vlc','pacman','3.0.21',72],['Spotify','com.spotify.Client','flatpak','1.2.77',305],['Spotify','spotify','aur','1.2.77',290],['Inkscape','inkscape','pacman','1.4.2',190],['LocalSend','org.localsend.localsend_app','flatpak','1.17.0',60],['LocalSend','localsend-bin','aur','1.17.0',48]],
+windows:[['OBS Studio','OBSProject.OBSStudio','winget','32.0.2',420],['OBS Studio','XPFFH613W8V6LV','store','32.0.2',430],['Krita','KDE.Krita','winget','5.2.11',500],['Obsidian','Obsidian.Obsidian','winget','1.10.3',340],['VLC','VideoLAN.VLC','winget','3.0.21',120],['VLC','9NBLGGH4VVNH','store','3.5',180]],
+macos:[['OBS Studio','obs','cask','32.0.2',560],['Krita','krita','cask','5.2.11',600],['Obsidian','obsidian','cask','1.10.3',400],['VLC','vlc','cask','3.0.21',190]]};
+
+/* ---------- sample processes: [name, group, ram MB, cpu %, net down kB/s, net up, disk MB/s, kids] ---------- */
+const P=(n,g,ram,cpu,dn,up,disk,kids,x={})=>({n,g,ram,cpu,dn,up,disk,kids,...x});
+const PROCS={
+linux:[
+ P('Zen Browser','app',1840,3.1,120,6,0.4,[['zen-bin (main)',2210,620,0.9],['Web Content · youtube.com',2290,410,1.6],['Web Content · github.com',2301,220,0.2],['GPU process',2215,180,0.3],['Web Content · 6 more tabs',0,330,0.1],['Socket, RDD, Utility',0,80,0]],{app:'zen-browser-bin',since:'09:12'}),
+ P('T3 Code','app',690,6.2,4,2,0.1,[['t3code',4412,310,4.8],['t3code (renderer)',4433,240,1.2],['backend (node)',4460,140,0.2],['backend (node) · orphan',3011,0,0,{orphan:1}]],{app:'~/Applications/T3-Code.AppImage',since:'10:40',warn:'An orphaned backend from an earlier run is still alive'}),
+ P('Zed','app',530,1.4,0,0,0,[['zed',5120,470,1.3],['rust-analyzer',5188,60,0.1]],{app:'zed',since:'11:02'}),
+ P('Discord','app',410,0.8,8,1,0,[['Discord',6001,180,0.4],['Discord (GPU)',6020,90,0.2],['Discord (renderer)',6033,140,0.2]],{app:'com.discordapp.Discord',since:'09:13'}),
+ P('Nautilus','app',120,0,0,0,0,[['nautilus',3300,120,0]],{app:'nautilus',since:'09:14'}),
+ P('Kitty','app',96,0.2,0,0,0,[['kitty',2100,64,0.1],['fish',2140,32,0.1]],{app:'kitty',since:'09:10'}),
+ P('Arcade Box','app',58,0,0,0,0,[['arcade-desktop',1880,58,0]],{app:'arcade.box',arcade:'arcade.box',since:'09:10'}),
+ P('Arcade Find','app',41,0,0,0,0,[['arcade-find',1890,41,0]],{app:'arcade.find',arcade:'arcade.find',since:'09:10'}),
+ P('Arcade Tools','app',18,0,0,0,0,[['arcade-tools',1870,18,0]],{app:'arcade.tools',arcade:'arcade.tools',since:'09:10'}),
+ P('Caelestia shell','bg',210,1.1,0,0,0,[['quickshell',1700,210,1.1]],{core:1,since:'09:10'}),
+ P('Hyprland','bg',160,2.0,0,0,0,[['Hyprland',1500,160,2.0]],{core:1,since:'09:10'}),
+ P('PipeWire','bg',48,0.4,0,0,0,[['pipewire',1610,16,0.2],['wireplumber',1612,22,0.1],['pipewire-pulse',1614,10,0.1]],{core:1,since:'09:10'}),
+ P('Syncthing','bg',70,0.1,2,30,0.2,[['syncthing',1660,70,0.1]],{since:'09:10'}),
+],
+windows:[
+ P('Discord','app',420,0.9,8,1,0,[['Discord.exe',6001,180,0.4],['Discord.exe (GPU)',6020,90,0.2],['Discord.exe (renderer)',6033,150,0.3]],{app:'Discord',since:'09:13'}),
+ P('Visual Studio Code','app',780,2.2,2,1,0.1,[['Code.exe',4400,320,1.4],['Code.exe (renderer)',4410,260,0.6],['Code.exe (extension host)',4420,200,0.2]],{app:'Microsoft.VisualStudioCode',since:'10:01'}),
+ P('Spotify','app',290,0.6,140,2,0,[['Spotify.exe',7100,290,0.6]],{app:'SpotifyAB.SpotifyMusic',since:'09:20'}),
+ P('Steam','app',260,0.3,1,0,0,[['steam.exe',7300,120,0.2],['steamwebhelper.exe ×4',0,140,0.1]],{app:'Steam',since:'09:11'}),
+ P('Arcade Box','app',60,0,0,0,0,[['arcade-desktop.exe',1880,60,0]],{app:'arcade.box',arcade:'arcade.box',since:'09:10'}),
+ P('Windows Explorer','bg',140,0.4,0,0,0,[['explorer.exe',3000,140,0.4]],{core:1,since:'09:09'}),
+ P('Antimalware Service','bg',210,1.6,0,0,1.2,[['MsMpEng.exe',2500,210,1.6]],{core:1,since:'09:09'}),
+],
+macos:[
+ P('Zed','app',530,1.4,0,0,0,[['Zed',5120,470,1.3],['rust-analyzer',5188,60,0.1]],{app:'dev.zed.Zed',since:'11:02'}),
+ P('Discord','app',380,0.7,8,1,0,[['Discord',6001,170,0.4],['Discord Helper (GPU)',6020,90,0.1],['Discord Helper (Renderer)',6033,120,0.2]],{app:'com.hnc.Discord',since:'09:13'}),
+ P('Raycast','app',210,0.3,0,0,0,[['Raycast',7100,210,0.3]],{app:'com.raycast.macos',since:'09:10'}),
+ P('Arcade Look','app',52,0,0,0,0,[['Arcade Look',1880,52,0]],{app:'arcade.look',arcade:'arcade.look',since:'09:10'}),
+ P('WindowServer','bg',340,4.1,0,0,0,[['WindowServer',150,340,4.1]],{core:1,since:'09:09'}),
+ P('Spotlight','bg',120,0.9,0,0,2.1,[['mds_stores',300,120,0.9]],{core:1,since:'09:09'}),
+]};
+const TOTALS={linux:{cpu:23,ram:[9.1,32],gpu:12,temp:54},windows:{cpu:18,ram:[11.4,32],gpu:8,temp:51},macos:{cpu:14,ram:[12.2,24],gpu:9,temp:48}};
+
+/* ---------- state ---------- */
+const st={os:'linux',open:true,mode:'popup',surface:'apps',page:'installed',q:'',sel:0,pane:'details',scope:'apps',marked:new Set(),data:false,typed:'',srcPick:0,jobs:[],toast:'',removed:new Set(),err:false,pw:false,screen:'open',exp:new Set(),quit:false,force:false,dsel:0,svcTab:'all'};
+const apps=()=>DATA[st.os].filter(a=>!st.removed.has(a.id));
+const match=(a,t)=>{const h=(a.n+' '+(a.id||'')+' '+(a.desc||'')).toLowerCase();return t.split(/\s+/).filter(Boolean).every(w=>h.includes(w))};
+function rows(){
+  const t=st.q.trim().toLowerCase();
+  let inst=apps().filter(a=>st.scope==='all'||a.kind==='app'||(t&&a.n.toLowerCase().startsWith(t))).filter(a=>!t||match(a,t));
+  inst.sort((a,b)=>t?(b.n.toLowerCase().startsWith(t)-a.n.toLowerCase().startsWith(t))||a.n.localeCompare(b.n):a.n.localeCompare(b.n));
+  const have=new Set(apps().map(a=>a.id));
+  const av=t.length>1?AVAIL[st.os].filter(x=>x[0].toLowerCase().includes(t)&&!have.has(x[1])).map(x=>({n:x[0],id:x[1],src:x[2],ver:x[3],size:x[4],avail:true})):[];
+  const m=new Map();for(const x of av){if(!m.has(x.n))m.set(x.n,[]);m.get(x.n).push(x)}
+  const grouped=[...m.values()].map(g=>({...g[0],alts:g}));
+  return {inst,av:grouped,all:[...inst,...grouped]};
+}
+function prows(){
+  const t=st.q.trim().toLowerCase();
+  const L=PROCS[st.os].filter(p=>!st.removed.has('p:'+p.n)).filter(p=>!t||p.n.toLowerCase().includes(t)||p.kids.some(k=>k[0].toLowerCase().includes(t)));
+  const out=[];
+  for(const g of ['app','bg']) for(const p of L.filter(x=>x.g===g).sort((a,b)=>b.ram-a.ram)){out.push({p});if(st.exp.has(p.n))for(const k of p.kids)out.push({p,k})}
+  return out;
+}
+const cur=()=>{const r=rows().all;return r[Math.min(st.sel,r.length-1)]};
+const pcur=()=>{const r=prows();return r[Math.min(st.sel,r.length-1)]};
+
+/* ---------- small pieces ---------- */
+const ico=a=>{const c=a.arcade?ARC[a.arcade]:tone(a.n);const L=a.arcade?a.n.split(' ')[1][0]:(a.n.replace(/[^A-Za-z0-9]/g,'')[0]||'?');return `<div class="ico" style="background:${c}">${esc(L)}</div>`};
+const src=s=>`<span class="src"><i style="background:${SRC[s][1]}"></i>${SRC[s][0]}</span>`;
+const kb=(k,l)=>`<span><kbd>${k}</kbd>${l}</span>`;
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+function spark(label,val,base,amp,col){
+  seed=[...label].reduce((a,c)=>a+c.charCodeAt(0),11);const pts=[];let v=base;
+  for(let i=0;i<40;i++){v=Math.max(2,Math.min(98,v+(rnd()-.5)*amp));pts.push(v)}
+  const path=pts.map((y,i)=>`${(i/39*100).toFixed(1)},${(36-y*0.34).toFixed(1)}`).join(' ');
+  return `<div class="sp"><small><span>${label}</span><span>last 2 min</span></small><b>${val}</b><svg viewBox="0 0 100 36" preserveAspectRatio="none"><polyline points="0,36 ${path} 100,36" fill="${col}" fill-opacity=".14" stroke="none"/><polyline points="${path}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg></div>`;
+}
+
+/* ---------- apps popup ---------- */
+function row(a,i){
+  const sel=i===st.sel, job=st.jobs.find(j=>j.id===a.id);
+  const sub=a.avail?(a.alts.length>1?`${a.alts.length} sources: `+a.alts.map(x=>SRC[x.src][0]).join(', '):'Not installed'):esc(a.desc||'');
+  const right=a.avail?`${src(a.src)}<span>${mb(a.size)}</span>`:`${src(a.src)}<span>${a.upd?'<span style="color:var(--ac)">⟳ '+esc(a.upd)+'</span> · ':''}${a.run?'<span class="dot"></span> ':''}${a.size?mb(a.size):'—'}</span>`;
+  const mark=st.marked.has(a.id)?`<div class="box on" style="margin:0"></div>`:'';
+  return `<div class="row${sel?' sel':''}" data-i="${i}">${mark}${ico(a)}<div class="rt"><b>${esc(a.n)}${a.core?' <span class="chip warn sm">core</span>':''}</b><span>${sub}</span></div><div class="rm">${right}</div>${job?`<div class="rowbar"><div class="bar"><i style="width:${job.p}%"></i></div></div>`:''}</div>`;
+}
+function listHTML(){
+  const r=rows(); let i=0, h='';
+  if(!r.all.length) return `<div class="empty" style="margin-top:90px"><b>Nothing matches “${esc(st.q)}”</b>Nothing installed or available by that name. Try fewer letters, or <kbd>⌃H</kbd> to include command-line tools and system packages.</div>`;
+  if(r.inst.length){ if(st.q) h+=`<div class="sec">Installed</div>`; h+=r.inst.map(a=>row(a,i++)).join('') }
+  if(r.av.length){ h+=`<div class="sec">Available</div>`; h+=r.av.map(a=>row(a,i++)).join('') }
+  return h;
+}
+function details(a){
+  if(!a) return `<div class="empty"><b>No apps yet</b></div>`;
+  if(a.avail) return installPane(a);
+  if(a.arcade) return `<div class="ph1">${ico(a)}<div><h4>${esc(a.n)}</h4><p>${src('arcade')} · ${esc(a.ver)} · ${mb(a.size)}</p></div></div>
+   <div class="card s"><h5>Managed by Arcade Tools</h5>Install, update and uninstall for Arcade apps go through Tools, so its receipts, tray hosting and rollbacks stay right. Without Tools, Control runs the app's own <span class="mono">--uninstall</span>.</div>
+   <dl class="kv"><dt>Running</dt><dd>${a.run?'<span class="dot"></span> Yes':'No'}</dd><dt>Start at login</dt><dd>${a.auto?'On':'Off'}</dd><dt>Installed</dt><dd>${esc(a.date)}</dd></dl>
+   <div class="btns"><span class="btn p">Open in Tools <kbd>↵</kbd></span><span class="btn">Uninstall via Tools <kbd>⌦</kbd></span></div>`;
+  const big=st.pane==='more';
+  const proc=PROCS[st.os].find(p=>p.app===a.id);
+  return `<div class="ph1">${ico(a)}<div><h4>${esc(a.n)}</h4><p>${src(a.src)} · <span class="mono">${esc(a.id)}</span></p></div></div>
+  <div>${esc(a.desc)}</div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap">${proc?`<span class="chip ok"><span class="dot"></span>Running · ${mb(proc.ram)}</span>`:''}${a.upd?`<span class="chip ac">⟳ Update ${esc(a.ver)} → ${esc(a.upd)}</span>`:`<span class="chip">Up to date</span>`}${a.auto?'<span class="chip">Starts at login</span>':''}${a.inst?`<span class="chip">${a.inst} install</span>`:''}${a.logs?`<span class="chip ${a.logs.some(l=>l[0]==='E')?'dan':'warn'}">${a.logs.length} recent ${a.logs.length>1?'problems':'problem'}</span>`:''}</div>
+  <dl class="kv"><dt>Version</dt><dd>${esc(a.ver)}</dd><dt>Size</dt><dd>${a.size?mb(a.size):'—'}${a.data?` + ${mb(a.data.reduce((s,d)=>s+d[1],0))} data`:''}</dd><dt>Installed</dt><dd>${esc(a.date||'—')}</dd>
+  ${a.uninstaller?`<dt>Uninstaller</dt><dd class="mono">${esc(a.uninstaller)}</dd>`:''}
+  ${a.reqBy&&a.reqBy.length?`<dt>Needed by</dt><dd style="color:var(--warn)">${a.reqBy.map(esc).join(', ')}</dd>`:''}
+  ${big&&a.deps?`<dt>Depends on</dt><dd>${a.deps.map(esc).join(', ')}</dd>`:''}
+  ${big&&a.data?`<dt>Data</dt><dd>${a.data.map(d=>`<span class="mono">${esc(d[0])}</span> ${mb(d[1])}`).join('<br>')}</dd>`:''}</dl>
+  ${big&&a.perms?`<div><div class="sec" style="padding:0 0 4px">Permissions${a.src==='flatpak'?' (Flatpak sandbox)':''}</div>${a.perms.map(p=>`<div class="perm"><div class="rt"><b style="font-weight:500">${esc(p[0])}</b><span>${esc(p[1])}</span></div><div class="sw${p[2]?' on':''}"></div></div>`).join('')}<div style="font-size:12px;color:var(--faint);margin-top:4px">Changes apply next time it starts · Reset to defaults</div></div>`:''}
+  ${big&&a.logs?`<div><div class="sec" style="padding:0 0 4px">Recent problems</div>${a.logs.map(l=>`<div class="perm"><span class="lv ${l[0]==='E'?'e':'w'}">${l[0]==='E'?'Error':'Warn'}</span><div class="rt"><b style="font-weight:500">${esc(l[2])}</b><span>${esc(l[1])}</span></div><span class="btn sm">Copy for an issue</span></div>`).join('')}</div>`:''}
+  ${big?'':`<div style="color:var(--faint);font-size:12px">↵ for permissions, data folders, dependencies and recent problems</div>`}`;
+}
+function installPane(a){
+  const alts=a.alts||[a];
+  return `<div class="ph1">${ico(a)}<div><h4>Install ${esc(a.n)}</h4><p>Pick where it comes from</p></div></div>
+  <div style="display:flex;flex-direction:column;gap:8px">${alts.map((x,i)=>`<div class="opt${i===st.srcPick?' on':''}" data-pick="${i}"><div class="radio"></div><div class="rt"><b>${SRC[x.src][0]}${i===0?' <span class="chip ok sm">Recommended</span>':''}</b><span>${esc(x.ver)} · ${mb(x.size)}${x.src==='aur'?' · built on your PC from a PKGBUILD':x.src==='flatpak'||x.src==='store'?' · sandboxed':' · official'}</span></div></div>`).join('')}</div>
+  <div style="color:var(--muted);font-size:12px">Recommended: the official repo when it has the app, then Flatpak or the Store, AUR last. Changeable in Settings.</div>
+  <div class="btns"><span class="btn p">${alts[st.srcPick]&&alts[st.srcPick].src==='aur'?'Review PKGBUILD':'Install'} <kbd>↵</kbd></span><span class="btn">Back <kbd>Esc</kbd></span></div>`;
+}
+function review(a){
+  const data=a.data||[], extra=a.src==='pacman'||a.src==='aur'?(a.deps||[]).slice(0,2):[];
+  const free=a.size+(st.data?data.reduce((s,d)=>s+d[1],0):0)+extra.length*3.2;
+  const how={pacman:'pacman -Rns (asks for your password)',aur:'pacman -Rns (asks for your password)',flatpak:`flatpak uninstall --${a.inst||'user'}, plus --delete-data if data is included`,appimage:'Moves the AppImage and its launcher to Trash',manual:a.uninstaller?`Runs its own uninstaller: ${a.uninstaller}`:'Moves its launcher to Trash',cargo:'cargo uninstall',pipx:'pipx uninstall',winget:'winget uninstall --silent',store:'Removes the Store package',installer:a.uninstaller?`Runs its own uninstaller: ${a.uninstaller}`:'Runs its registered uninstaller',scoop:'scoop uninstall',cask:'brew uninstall --cask (with --zap if data is included)',mas:'Moves the app to Trash',bundle:'Moves the app to Trash',pkg:'Runs its own uninstaller',brew:'brew uninstall'}[a.src]||'';
+  return `<div><h4 class="h4">Uninstall ${esc(a.n)}?</h4><p class="sub">${esc(how)}</p></div>
+  ${a.core?`<div class="card dan"><h5 style="color:var(--dan)">This is a core system package</h5>Removing ${esc(a.n)} can leave you without a working desktop or boot. ${a.reqBy&&a.reqBy.length?'Needed by '+a.reqBy.map(esc).join(', ')+'.':''}</div>
+   <div style="font-size:12.5px">Type <b class="mono">${esc(a.id)}</b> to confirm</div><div class="inp f">${esc(st.typed)}<span class="caret"></span></div>`:''}
+  ${a.reqBy&&a.reqBy.length&&!a.core?`<div class="card warn"><h5>Other packages need this</h5>${a.reqBy.map(esc).join(', ')}</div>`:''}
+  <dl class="kv"><dt>Removes</dt><dd>${esc(a.n)} ${esc(a.ver)}${extra.length?`<br><span style="color:var(--muted)">+ ${extra.map(esc).join(', ')} (no longer needed)</span>`:''}</dd><dt>Frees</dt><dd><b>${mb(free)}</b></dd>${a.run?`<dt>Running</dt><dd>Quits it first</dd>`:''}</dl>
+  ${data.length?`<div class="chk" data-act="data"><div class="box${st.data?' on':''}"></div><div><b style="font-weight:500">Also remove its data (${mb(data.reduce((s,d)=>s+d[1],0))})</b> <kbd>D</kbd><div class="mono" style="color:var(--muted)">${data.map(d=>esc(d[0])+'  '+mb(d[1])).join('<br>')}</div><div style="font-size:12px;color:var(--faint)">Goes to Trash</div></div></div>`:'<div style="color:var(--faint);font-size:12px">No data folders found for this app.</div>'}
+  <div class="btns"><span class="btn d">Uninstall <kbd>↵</kbd></span><span class="btn">Cancel <kbd>Esc</kbd></span></div>`;
+}
+function batch(){
+  const sel=apps().filter(a=>st.marked.has(a.id)), by={};for(const a of sel)(by[a.src]=by[a.src]||[]).push(a);
+  return `<div><h4 class="h4">Uninstall ${sel.length} apps?</h4><p class="sub">One password prompt for all package-manager removals</p></div>
+  ${Object.entries(by).map(([s,l])=>`<div class="card s"><h5>${SRC[s][0]}</h5>${l.map(a=>`${esc(a.n)} <span style="color:var(--faint)">${mb(a.size)}</span>`).join('<br>')}</div>`).join('')}
+  <dl class="kv"><dt>Frees</dt><dd><b>${mb(sel.reduce((s,a)=>s+a.size,0))}</b></dd></dl>
+  <div class="chk" data-act="data"><div class="box${st.data?' on':''}"></div><div><b style="font-weight:500">Also remove their data</b> <kbd>D</kbd></div></div>
+  <div class="btns"><span class="btn d">Uninstall ${sel.length} <kbd>↵</kbd></span><span class="btn">Cancel <kbd>Esc</kbd></span></div>`;
+}
+function pkgbuild(a){
+  const x=(a&&a.alts&&a.alts[st.srcPick])||a;
+  if(!x||x.src!=='aur') return installPane(a);
+  return `<div><h4 class="h4">Review PKGBUILD: ${esc(x.id)}</h4><p class="sub">AUR packages are scripts from other users. First install: the whole file. Updates: only what changed.</p></div>
+  <div class="pre mono">pkgname=${esc(x.id)}
+pkgver=${esc(x.ver)}
+pkgrel=1
+arch=('x86_64')
+url="https://example.org/${esc(x.n.toLowerCase())}"
+license=('custom')
+depends=('electron' 'libsecret')
+source=("https://example.org/releases/${esc(x.ver)}/app.tar.gz")
+sha256sums=('9f2c…41ab')
+
+package() {
+  install -d "$pkgdir/usr/lib/${esc(x.id)}"
+  cp -r app/* "$pkgdir/usr/lib/${esc(x.id)}/"
+}</div>
+  <div style="font-size:12px;color:var(--muted)">Built with paru in the background; keep working or close Control meanwhile. Sample PKGBUILD.</div>
+  <div class="btns"><span class="btn p">Looks good, install <kbd>↵</kbd></span><span class="btn">Back <kbd>Esc</kbd></span></div>`;
+}
+function logPane(){
+  const j=st.jobs[0]||{n:'Discord',verb:'Updating',p:64};
+  return `<div style="display:flex;justify-content:space-between;align-items:center"><h4 class="h4">${esc(j.verb)} ${esc(j.n)}</h4><span class="chip ac">${Math.round(j.p)}%</span></div>
+  <div class="bar"><i style="width:${j.p}%"></i></div>
+  <div class="pre mono">$ flatpak update -y com.discordapp.Discord
+Looking for updates…
+
+        ID                         Branch   Op   Remote    Download
+ 1. [<span class="add">✓</span>] com.discordapp.Discord      stable   u    flathub   96.4 MB / 102.1 MB
+ 2. [<span class="add">✓</span>] org.freedesktop.Platform.GL stable   u    flathub   12.0 MB / 12.0 MB
+
+Updating 1/2… ${Math.round(j.p)}%</div>
+  <div class="btns"><span class="btn">Cancel job</span><span class="btn">Hide log <kbd>⌃L</kbd></span></div>`;
+}
+function errorPane(a){
+  a=a||{n:'the app',id:'app'};
+  const E={linux:[`pacman refused because another package still needs it: nautilus-share. Uninstall that first, or mark it too with <kbd>⇥</kbd>.`,`error: failed to prepare transaction (could not satisfy dependencies)\n:: removing ${esc(a.id)} breaks dependency '${esc(a.id)}' required by nautilus-share`],
+   windows:[`Another installation is running. Wait for it to finish, then try again.`,`Uninstaller exited with code 1618 (ERROR_INSTALL_ALREADY_RUNNING)`],
+   macos:[`${esc(a.n)} is still running and didn't quit. Quit it, then try again.`,`Couldn't move ${esc(a.n)}.app to the Trash: the app is in use`]}[st.os];
+  return `<div class="card dan"><h5 style="color:var(--dan)">Couldn't uninstall ${esc(a.n)}</h5>${E[0]}</div>
+  <div class="pre mono" style="flex:none;min-height:0">${E[1]}</div>
+  <div class="btns"><span class="btn p">Try again <kbd>↵</kbd></span><span class="btn">Copy details</span><span class="btn">Back <kbd>Esc</kbd></span></div>`;
+}
+const LOCK=`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>`;
+const pwPane=()=>`<div class="empty"><div style="width:44px;height:44px;border-radius:12px;background:var(--acs);color:var(--ac);display:grid;place-items:center;margin:0 auto 10px">${LOCK}</div><b>Waiting for your password</b>Your system's ${st.os==='linux'?'polkit':st.os==='windows'?'UAC':'administrator'} prompt is open. Control never sees or stores your password.</div>`;
+function pane(){
+  const a=cur();
+  if(st.err) return errorPane(a);
+  if(st.pw) return pwPane();
+  switch(st.pane){
+    case 'review': return a&&!a.avail?(a.arcade?details(a):review(a)):details(a);
+    case 'batch': return batch();
+    case 'pkgbuild': return pkgbuild(a);
+    case 'log': return logPane();
+    default: return details(a);
+  }
+}
+
+/* ---------- processes popup ---------- */
+function prow(r,i){
+  const sel=i===st.sel, p=r.p, k=r.k;
+  if(k) return `<div class="row kid${sel?' sel':''}" data-i="${i}"><div class="rt"><b style="font-weight:400${k[4]&&k[4].orphan?';color:var(--warn)':''}">${esc(k[0])}${k[1]?` <span style="color:var(--faint)">· ${k[1]}</span>`:''}${k[4]&&k[4].orphan?' (orphan)':''}</b></div><div class="cols"><span>${k[3].toFixed(1)}%</span><span>${mb(k[2])}</span><span></span></div></div>`;
+  const hot=p.cpu>=5;
+  return `<div class="row${sel?' sel':''}" data-i="${i}"><span class="tw">${st.exp.has(p.n)?'▾':'▸'}</span>${ico(p)}<div class="rt"><b>${esc(p.n)}${p.core?' <span class="chip sm">system</span>':''}${p.warn?' <span class="chip warn sm">!</span>':''}</b><span>${p.kids.length} ${p.kids.length>1?'processes':'process'} · since ${esc(p.since)}</span></div><div class="cols"><span class="${hot?'hot':''}">${p.cpu.toFixed(1)}%</span><span>${mb(p.ram)}</span><span>${kbs(p.dn)}</span></div></div>`;
+}
+function plistHTML(){
+  const r=prows();
+  if(!r.length) return `<div class="empty" style="margin-top:90px"><b>Nothing matches “${esc(st.q)}”</b>No running app or process by that name.</div>`;
+  let h=`<div class="sec" style="display:flex;justify-content:space-between"><span>Apps</span><span class="cols" style="color:var(--faint)"><span>CPU</span><span>Memory</span><span>Network</span></span></div>`,lastG='app';
+  r.forEach((x,i)=>{if(!x.k&&x.p.g!==lastG){h+=`<div class="sec">Background</div>`;lastG=x.p.g}h+=prow(x,i)});
+  return h;
+}
+function ppane(){
+  const r=pcur(); if(!r) return `<div class="empty"><b>Nothing running</b></div>`;
+  const p=r.p;
+  if(st.quit){
+    if(p.core) return `<div class="card dan"><h5 style="color:var(--dan)">Can't quit ${esc(p.n)}</h5>Your desktop runs on it. Quitting it would end your session.</div><div class="btns"><span class="btn">Back <kbd>Esc</kbd></span></div>`;
+    return `<div><h4 class="h4">${st.force?'Force quit':'Quit'} ${esc(p.n)}?</h4><p class="sub">${st.force?'Ends all its processes right away. Unsaved work is lost.':'Asks it to close, like closing its window. If it hasn\'t closed after 5 s, you can force quit.'}</p></div>
+    <dl class="kv"><dt>Processes</dt><dd>${p.kids.length}</dd><dt>Frees</dt><dd><b>${mb(p.ram)}</b> memory</dd></dl>
+    <div class="btns"><span class="btn ${st.force?'d':'p'}">${st.force?'Force quit':'Quit'} <kbd>↵</kbd></span><span class="btn">Cancel <kbd>Esc</kbd></span></div>`;
+  }
+  const app=DATA[st.os].find(a=>a.id===p.app);
+  return `<div class="ph1">${ico(p)}<div><h4>${esc(p.n)}</h4><p>${p.kids.length} ${p.kids.length>1?'processes':'process'} · running since ${esc(p.since)}${app?' · '+SRC[app.src][0]:''}</p></div></div>
+  ${p.warn?`<div class="card warn"><h5>${esc(p.warn)}</h5>PID 3011 has no window and no parent. <u>End it</u></div>`:''}
+  <div class="spark">${spark('CPU',p.cpu.toFixed(1)+' %',p.cpu*6+8,14,'var(--ac)')}${spark('Memory',mb(p.ram),48,6,'#7c3aed')}${spark('Network',kbs(p.dn)+' ↓',p.dn?30:3,p.dn?22:2,'#0891b2')}${spark('Disk',p.disk?p.disk+' MB/s':'—',p.disk?20:3,p.disk?18:2,'#16a34a')}</div>
+  <table class="tbl"><thead><tr><th>Process</th><th class="r">PID</th><th class="r">CPU</th><th class="r">Memory</th></tr></thead><tbody>${p.kids.slice(0,5).map(k=>`<tr><td style="max-width:180px;overflow:hidden;text-overflow:ellipsis">${esc(k[0])}</td><td class="r">${k[1]||'—'}</td><td class="r">${k[3].toFixed(1)}%</td><td class="r">${mb(k[2])}</td></tr>`).join('')}</tbody></table>
+  <div class="btns">${p.core?'<span class="chip">System process: can\'t be quit from here</span>':`<span class="btn">Quit <kbd>⌦</kbd></span><span class="btn">Force quit <kbd>⇧⌦</kbd></span>`}${app?'<span class="btn">App info <kbd>⌃I</kbd></span>':''}</div>`;
+}
+
+/* ---------- header, hints, strip ---------- */
+function hints(){
+  if(st.surface==='procs'&&!(st.mode==='full'&&st.page!=='processes')){
+    if(st.quit) return kb('↵',st.force?'Force quit':'Quit')+kb('Esc','Back');
+    return kb('→ ←','Expand')+kb('⌦','Quit')+kb('⇧⌦','Force quit')+kb('⌃I','App info')+kb('⌃S','Sort')+kb('⌃↵',st.mode==='popup'?'Full app':'Popup')+kb('Esc',st.q?'Clear':'Close');
+  }
+  const p=st.pane, a=cur();
+  if(st.err) return kb('↵','Try again')+kb('Esc','Back');
+  if(p==='review'||p==='batch') return (a&&a.core&&p==='review'?kb('Type name','then ↵'):kb('↵','Uninstall'))+kb('D','Include data')+kb('Esc','Back');
+  if(p==='pkgbuild') return kb('↵','Install')+kb('↑↓','Scroll')+kb('Esc','Back');
+  if(a&&a.avail) return kb('← →','Source')+kb('↵','Install')+kb('Esc','Back');
+  return kb('↵','Details')+kb('⌦','Uninstall')+kb('⇥','Mark')+kb('⌃U','Update')+kb('⌃O','Open')+kb('⌃↵',st.mode==='popup'?'Full app':'Popup')+kb('Esc',st.q?'Clear':'Close');
+}
+function strip(){
+  if(!st.jobs.length) return '';
+  return `<div class="strip">${st.jobs.slice(0,2).map(j=>`<div class="j"><b style="font-weight:500;color:var(--text);white-space:nowrap">${esc(j.verb)} ${esc(j.n)}</b><div class="bar"><i style="width:${j.p}%"></i></div><span>${Math.round(j.p)}%</span></div>`).join('')}${st.jobs.length>2?`<span>+${st.jobs.length-2} more</span>`:''}<span style="margin-left:auto;white-space:nowrap"><kbd>⌃L</kbd> Log · Esc keeps them running</span></div>`;
+}
+function header(){
+  const procs=st.surface==='procs', T=TOTALS[st.os], u=apps().filter(a=>a.upd).length;
+  const ph=procs?'Search running apps and processes':'Search installed apps, or anything to install';
+  const right=procs?`<div class="stat"><span>CPU <b>${T.cpu}%</b></span><span>Memory <b>${T.ram[0]}</b> of ${T.ram[1]} GB</span><span>GPU <b>${T.gpu}%</b></span><span><b>${T.temp}°C</b></span></div>`
+   :`<span class="chip${st.scope==='all'?' ac':''}" data-act="scope">${st.scope==='all'?'Everything':'Apps'} ▾</span>${u?`<span class="chip ac" data-act="updates">⟳ ${u}</span>`:''}`;
+  return `<div class="srch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--faint);flex:none"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  <div class="q">${st.q?esc(st.q):''}<span class="caret"></span>${st.q?'':`<span class="ph"> ${ph}</span>`}</div>${right}</div>`;
+}
+const appsBody=()=>`${header()}<div class="body"><div class="list" id="lst">${listHTML()}</div><div class="pane">${pane()}</div></div>${strip()}<div class="hint">${hints()}</div>`;
+const procsBody=()=>`${header()}<div class="body"><div class="list" id="lst">${plistHTML()}</div><div class="pane">${ppane()}</div></div><div class="hint">${hints()}</div>`;
+
+/* ---------- full app ---------- */
+const NAV=[['Software',[['installed','Installed'],['updates','Updates'],['discover','Discover']]],['System',[['processes','Processes'],['startup','Startup and services'],['storage','Storage'],['cleanup','Cleanup'],['system','System info'],['logs','Logs']]],['',[['activity','Activity'],['settings','Settings']]]];
+function side(){
+  const u=apps().filter(a=>a.upd).length;
+  const n={installed:apps().filter(a=>st.scope==='all'||a.kind==='app').length,updates:u,processes:PROCS[st.os].length,cleanup:st.os==='linux'?'6.6 GB':st.os==='windows'?'3.3 GB':'2.2 GB',logs:st.os==='linux'?3:2};
+  return `<aside class="side"><div class="brand"><span class="tile" style="background:var(--ac)">${ICON_CTL}</span>Arcade Control</div>
+  ${NAV.map(([h,l])=>(h?`<div class="navh">${h}</div>`:'<div style="height:10px"></div>')+l.map(([k,t])=>`<div class="nav${st.page===k?' on':''}" data-page="${k}">${t}${n[k]!=null?`<span class="n">${n[k]}</span>`:''}</div>`).join('')).join('')}
+  <div class="sfoot"><span>Version 0.1.0</span><span><kbd>⌃↵</kbd></span></div></aside>`;
+}
+const ph=(t,s,act='')=>`<div class="ph"><div><h2>${t}</h2><p>${s}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${act}</div></div>`;
+function pUpdates(){
+  const u=apps().filter(a=>a.upd);const by={};for(const a of u)(by[a.src]=by[a.src]||[]).push(a);
+  const snap={linux:'Take a Snapper snapshot first',windows:'Create a restore point first',macos:'Take a local Time Machine snapshot first'}[st.os];
+  return `<div class="page">${ph('Updates',`${u.length} updates · ${mb(u.reduce((s,a)=>s+a.size*0.3,0))} to download · checked 2 h ago`,`<span class="btn">Check for updates</span><span class="btn p">Update all <kbd>⌃⇧U</kbd></span>`)}
+  <div class="card s" style="display:flex;gap:12px;align-items:flex-start"><div class="box on"></div><div><b style="font-weight:500">${snap}</b><div style="font-size:12px;color:var(--muted)">On by default when an update touches the kernel or core packages${u.some(a=>a.core)?' (this one does: '+u.filter(a=>a.core).map(a=>esc(a.n)).join(', ')+')':''}. One click to roll back from Activity.</div></div></div>
+  ${u.some(a=>a.core)?`<div class="card warn"><h5>Restart needed after this update</h5>${u.filter(a=>a.core).map(a=>esc(a.n)).join(', ')} takes effect after a restart. Control never restarts for you.</div>`:''}
+  ${Object.entries(by).map(([s,l])=>`<div class="grp"><div class="gh">${SRC[s][0]}<span>${l.length} · ${s==='aur'?'diffs shown before building':s==='pacman'?'one password prompt':'no password needed'}</span></div>${l.map(a=>`<div class="li"><div class="box on"></div>${ico(a)}<div class="rt"><b>${esc(a.n)}</b><span>${esc(a.ver)} → <span style="color:var(--ac)">${esc(a.upd)}</span> · <u>${s==='aur'?'Review diff':'What changed'}</u></span></div><div class="rm">${mb(a.size*0.3)}${a.run?'<span>Running: restarts it after</span>':''}</div></div>`).join('')}</div>`).join('')}
+  <div class="legend">Apps only: firmware, OS and driver updates stay with your system's own tools.</div></div>`;
+}
+function pDiscover(){
+  const c=['Browsers','Office','Graphics','Video and audio','Development','Games','Communication','Utilities'];
+  const feat=AVAIL[st.os].filter((x,i,a)=>a.findIndex(y=>y[0]===x[0])===i).slice(0,9);
+  return `<div class="page">${ph('Discover','Every source searched at once; the same app from different sources is one card')}
+  <div class="inp" style="height:40px;font-size:14px;color:var(--faint)">Search ${OSSRC[st.os].slice(0,4).map(s=>SRC[s][0]).join(', ')}…</div>
+  <div class="cats">${c.map((x,i)=>`<span class="chip${i===3?' ac':''}">${x}</span>`).join('')}</div>
+  <div class="cards">${feat.map(x=>{const alts=AVAIL[st.os].filter(y=>y[0]===x[0]);return `<div class="card">${ico({n:x[0]})}<div class="rt"><b>${esc(x[0])}</b><span>${esc(x[3])} · ${mb(x[4])}</span><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">${alts.map(y=>src(y[2])).join('')}</div></div><span class="btn sm">Install</span></div>`}).join('')}</div></div>`;
+}
+function pProcesses(){
+  const T=TOTALS[st.os];
+  return `<div class="main"><div class="page" style="flex:none;padding-bottom:0;gap:12px">${ph('Processes',`${PROCS[st.os].length} apps and services running`,`<span class="btn">Show: grouped by app ▾</span>`)}
+  <div class="spark" style="grid-template-columns:repeat(4,minmax(0,1fr))">${spark('CPU',T.cpu+' %',T.cpu,12,'var(--ac)')}${spark('Memory',T.ram[0]+' of '+T.ram[1]+' GB',T.ram[0]/T.ram[1]*100,3,'#7c3aed')}${spark('Network','128 kB/s ↓',22,20,'#0891b2')}${spark('GPU',T.gpu+' % · '+T.temp+'°C',T.gpu+5,10,'#16a34a')}</div></div>
+  ${header()}<div class="body"><div class="list" id="lst">${plistHTML()}</div><div class="pane">${ppane()}</div></div><div class="hint">${hints()}</div></div>`;
+}
+function pStartup(){
+  const S={linux:[['Arcade Box','Autostart, written by the app',1,'',1],['Arcade Find','Autostart, written by the app',1,'',1],['AB Download Manager','~/.config/autostart/abdm.desktop',1,''],['Caelestia shell','exec-once in your Hyprland config',1,'ro'],['Discord','~/.config/autostart (you turned it off)',0,'']],
+   windows:[['Discord','Run key (your account)',1,''],['Spotify','Startup app (Store)',1,''],['Steam','Run key (your account)',1,''],['Arcade Box','Startup folder, written by the app',1,'',1],['OneDrive','Run key (your account)',0,'']],
+   macos:[['Raycast','Login item',1,''],['Logi Options+','Launch agent',1,''],['Arcade Look','Login item, written by the app',1,'',1]]}[st.os];
+  const V={linux:[['Syncthing','syncthing.service','user','Running',1,''],['PipeWire','pipewire.service','user','Running',1,'core'],['Bluetooth','bluetooth.service','system','Running',1,''],['NetworkManager','NetworkManager.service','system','Running',1,'core'],['Docker','docker.service','system','Stopped',0,''],['CUPS printing','cups.service','system','Stopped',1,''],['SDDM','sddm.service','system','Running',1,'core']],
+   windows:[['Steam Client Service','Steam Client Service','system','Stopped',0,''],['Print Spooler','Spooler','system','Running',1,''],['Windows Search','WSearch','system','Running',1,'core'],['Docker Desktop Service','com.docker.service','system','Stopped',0,'']],
+   macos:[['Homebrew services: postgresql','homebrew.mxcl.postgresql','user','Running',1,''],['Logi Options+ agent','com.logi.optionsplus.agent','user','Running',1,''],['Docker vmnetd','com.docker.vmnetd','system','Stopped',1,'']]}[st.os];
+  return `<div class="page">${ph('Startup and services','What starts when you log in, and what runs in the background. Switching off never deletes anything.')}
+  <div class="grp"><div class="gh">Starts at login<span>${S.filter(x=>x[2]).length} on</span></div>${S.map(x=>`<div class="li">${ico({n:x[0],arcade:x[4]?'arcade.'+x[0].split(' ')[1].toLowerCase():''})}<div class="rt"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>${x[3]==='ro'?'<span class="chip">Read-only: in your Hyprland config</span>':`<div class="sw${x[2]?' on':''}"></div>`}</div>`).join('')}</div>
+  <div class="grp"><div class="gh">Services<span>System services ask for your password · desktop-critical ones are locked</span></div><table class="tbl"><thead><tr><th>Service</th><th>Scope</th><th>Status</th><th>At boot</th><th class="r"></th></tr></thead><tbody>${V.map(x=>`<tr><td><b style="font-weight:500">${esc(x[0])}</b><div class="mono" style="color:var(--faint)">${esc(x[1])}</div></td><td>${x[2]==='user'?'Your account':'System'}</td><td><span class="chip ${x[3]==='Running'?'ok':''} sm">${x[3]}</span></td><td>${x[5]==='core'?'<span class="chip sm">Locked</span>':`<div class="sw${x[4]?' on':''}"></div>`}</td><td class="r">${x[5]==='core'?'':`<span class="btn sm">${x[3]==='Running'?'Restart':'Start'}</span>`}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+const DU={linux:{drives:[['/ (NVMe, btrfs)',412,1000],['/mnt/Data (ext4)',188,240]],root:'~',items:[['.local',148],['Projects',96],['Videos',71],['.cache',38],['Downloads',24],['.var (Flatpak data)',19],['Data → /mnt/Data',0],['Pictures',8.4],['Documents',3.1]]},
+ windows:{drives:[['C: (NVMe)',388,1000],['D: (HDD)',1210,2000]],root:'C:\\Users\\you',items:[['AppData',120],['Videos',84],['Downloads',41],['source',36],['Pictures',12],['Documents',6]]},
+ macos:{drives:[['Macintosh HD',301,512]],root:'~',items:[['Library',110],['Movies',62],['Projects',48],['Downloads',22],['Pictures',14],['Documents',5]]}};
+function pStorage(){
+  const D=DU[st.os],tot=D.items.reduce((s,x)=>s+x[1],0),max=Math.max(...D.items.map(x=>x[1]));
+  return `<div class="page">${ph('Storage','What fills your drives. Enter goes into a folder, Backspace goes up, Delete moves to Trash.',`<span class="btn">Choose folder…</span>`)}
+  <div class="cards">${D.drives.map(d=>`<div class="card" style="flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;width:100%"><b style="font-weight:500">${esc(d[0])}</b><span style="color:var(--muted);font-size:12px">${d[1]} GB of ${d[2]>=1000?d[2]/1000+' TB':d[2]+' GB'}</span></div><div class="bar" style="height:8px"><i style="width:${d[1]/d[2]*100}%"></i></div></div>`).join('')}</div>
+  <div class="tm">${D.items.filter(x=>x[1]>5).map((x,i)=>`<div style="flex:${x[1]};background:${TONE[i]}">${x[1]>20?esc(x[0]):''}</div>`).join('')}</div>
+  <div class="grp"><div class="gh"><span style="color:var(--text);font-weight:600">${esc(D.root)}</span><span>${Math.round(tot)} GB · scanned 3 s ago</span></div>${D.items.map((x,i)=>`<div class="du${i===st.dsel?' sel':''}" data-du="${i}"><span class="nm">${esc(x[0])}</span><div class="bb"><i style="width:${x[1]/max*100}%"></i></div><span class="sz">${x[1]?x[1]+' GB':'link'}</span></div>`).join('')}</div>
+  <div class="legend">Takes over Box's folder size tool: Box's search opens this page.</div></div>`;
+}
+function pCleanup(){
+  const L={linux:[['Package cache','pacman keeps every old version. Keep the last 2.','3.1 GB',1,'paccache -rk2'],['AUR build cache','Sources and builds left by paru','1.2 GB',1,'~/.cache/paru'],['Orphaned packages','14 dependencies nothing needs anymore','612 MB',1,'pacman -Rns $(pacman -Qdtq)'],['Unused Flatpak runtimes','GNOME 47, KDE 6.7: no app uses them','940 MB',1,'flatpak uninstall --unused'],['Leftovers of removed apps','~/.config/spotify, ~/.cache/zed-preview','780 MB',0,'to Trash'],['Broken launchers','2 menu entries point at files that are gone','2 kB',1,'to Trash'],['Old snapshots','Snapper pre/post pairs older than 30 days','—',0,'snapper delete']],
+   windows:[['Leftovers of removed apps','AppData folders of 4 apps you uninstalled','1.4 GB',0,'to Recycle Bin'],['winget and Scoop caches','Old installers kept after updates','1.9 GB',1,'scoop cache rm *'],['Broken Start menu shortcuts','3 shortcuts to missing programs','3 kB',1,'to Recycle Bin'],['Orphaned uninstall entries','2 apps listed in Settings that are gone','—',0,'registry, backed up first']],
+   macos:[['Homebrew cache','Old downloads and versions','1.6 GB',1,'brew cleanup'],['Leftovers of removed apps','Application Support folders of 3 removed apps','610 MB',0,'to Trash'],['Broken login items','1 login item for a removed app','—',1,'']]}[st.os];
+  return `<div class="page">${ph('Cleanup','Found, not cleaned: nothing goes until you review it',`<span class="btn d">Clean selected</span>`)}
+  <div class="meter">${L.map((x,i)=>`<i style="flex:${parseFloat(x[2])||0.05};background:${TONE[i]}"></i>`).join('')}</div>
+  <div class="grp">${L.map(x=>`<div class="li"><div class="box${x[3]?' on':''}"></div><div class="rt"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div><div class="rm"><b style="color:var(--text)">${esc(x[2])}</b><span class="mono">${esc(x[4])}</span></div><span class="btn sm">Review</span></div>`).join('')}</div>
+  <div class="legend">Clean selected opens one review of everything ticked, with exact paths and sizes. Files go to the Trash.</div></div>`;
+}
+function pSystem(){
+  const H={linux:[['CPU','AMD Ryzen 7 7840HS','8 cores, 16 threads · 5.1 GHz'],['GPU','AMD Radeon 780M','Integrated · Mesa 25.3 · RADV'],['Memory','32 GB DDR5','6400 MT/s · 2 of 2 slots'],['Display','2560×1600 at 165 Hz','eDP-1 · scale 1.5'],['System','CachyOS · Hyprland 0.56','Kernel 6.18.1-2-cachyos · up 3 h 41 min'],['Board','Sample laptop model','BIOS 1.14 · UEFI · Secure Boot off']],
+   windows:[['CPU','Intel Core i7-13700H','14 cores, 20 threads'],['GPU','NVIDIA GeForce RTX 4060 Laptop','Driver 581.42 · 8 GB'],['Memory','32 GB DDR5','5200 MT/s'],['System','Windows 11 Pro 25H2','Build 26200 · up 2 h 05 min']],
+   macos:[['Chip','Apple M3 Pro','11-core CPU · 14-core GPU'],['Memory','24 GB unified',''],['Display','Built-in Liquid Retina XDR','3024×1964'],['System','macOS 26.1','up 5 h 12 min']]}[st.os];
+  const S=[['CPU package',62,100,'62°C','var(--ac)'],['GPU edge',54,100,'54°C','#7c3aed'],['NVMe',41,85,'41°C','#0891b2'],['Fan',2900,6000,'2900 rpm','#16a34a'],['Power draw',18,65,'18 W','#d97706']];
+  return `<div class="page">${ph('System info','Takes over Box\'s System information tool',`<span class="btn">Copy diagnostics</span>`)}
+  <div class="hw">${H.map(h=>`<div class="card"><small>${esc(h[0])}</small><b>${esc(h[1])}</b><small>${esc(h[2])}</small></div>`).join('')}</div>
+  <div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px">
+   <div class="card"><h5>Sensors <span style="font-weight:400;color:var(--faint)">live while visible</span></h5><div class="sens">${S.map(s=>`<span>${s[0]}</span><div class="bb"><i style="width:${s[1]/s[2]*100}%;background:${s[4]}"></i></div><span>${s[3]}</span>`).join('')}</div></div>
+   <div class="card"><h5>Health</h5><dl class="kv"><dt>Battery</dt><dd>88% of design capacity · 412 cycles · <span style="color:var(--ok)">Good</span></dd><dt>Drive 1</dt><dd>NVMe 1 TB · SMART <span style="color:var(--ok)">passed</span> · 7% used · 41°C</dd>${st.os==='linux'?'<dt>Drive 2</dt><dd>SATA 240 GB · SMART <span style="color:var(--ok)">passed</span> · 2 reallocated sectors</dd>':''}</dl></div>
+  </div></div>`;
+}
+function pLogs(){
+  const L={linux:[['00:31','e','T3 Code','t3code: renderer not responding for 40 s'],['00:31','w','T3 Code','backend (node) 3011 left running after exit'],['00:02','w','Discord','Update helper couldn\'t reach the server'],['23:10','e','Discord','Process 6001 (Discord) dumped core: SIGSEGV in libGLX_mesa.so'],['22:48','i','NetworkManager','wlan0: connected to "Home" (5 GHz)'],['22:41','w','kernel','amdgpu: ring gfx timeout, but soft recovered'],['22:40','i','systemd','Started Syncthing for you']],
+   windows:[['23:10','e','Discord','Application Error 1000: Discord.exe faulting module d3d11.dll'],['22:48','i','Service Control Manager','Steam Client Service entered the stopped state'],['22:41','w','Display','Display driver nvlddmkm stopped responding and recovered']],
+   macos:[['23:10','e','Discord','Discord quit unexpectedly (EXC_BAD_ACCESS) · report saved'],['22:48','i','launchd','Started com.logi.optionsplus.agent'],['22:41','w','WindowServer','Display reconfiguration took 2.1 s']]}[st.os];
+  return `<div class="page">${ph('Logs',{linux:'The system journal',windows:'Event Viewer: Application and System',macos:'The unified log'}[st.os]+', made readable. Each app\'s problems also show in its own details.',`<span class="btn">Copy selected</span>`)}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><div class="inp" style="flex:1;min-width:200px;color:var(--faint)">Filter by text, app or service…</div><span class="chip ac">This boot</span><span class="chip">Errors and warnings ▾</span><span class="chip">All apps ▾</span></div>
+  <div class="grp">${L.map(l=>`<div class="log"><span style="color:var(--faint)">${l[0]}</span><span class="lv ${l[1]}">${{e:'Error',w:'Warn',i:'Info'}[l[1]]}</span><b style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l[2])}</b><span class="msg">${esc(l[3])}</span></div>`).join('')}</div></div>`;
+}
+function pActivity(){
+  const L=[['Today 00:41','Updated 6 apps','pacman, Flatpak · 412 MB · snapshot #171 taken first','ok','Roll back'],['Today 00:12','Uninstalled Spotify','with data · freed 1.1 GB','ok',''],['Yesterday 22:05',"Couldn't install obs-studio-git",'Build failed: missing x264','dan',''],['Yesterday 21:50','Cleaned up 3.4 GB','Package cache, orphans','ok',''],['Yesterday 21:30','Turned off Docker at boot','docker.service','ok','Undo']];
+  return `<div class="page">${ph('Activity','Everything Control did, with the full log of each job')}
+  <div class="grp">${L.map(x=>`<div class="li"><span class="chip ${x[3]}" style="width:24px;padding:0;justify-content:center">${x[3]==='ok'?'✓':'!'}</span><div class="rt"><b>${esc(x[1])}</b><span>${esc(x[2])}</span></div><div class="rm">${esc(x[0])}</div>${x[4]?`<span class="btn sm">${x[4]}</span>`:''}<span class="btn sm">Show log</span></div>`).join('')}</div></div>`;
+}
+function pSettings(){
+  const g=(t,rows)=>`<div><div style="padding:0 0 8px;font-size:14px;font-weight:600">${t}</div><div class="grp">${rows.map(r=>`<div class="set"><b style="font-weight:500">${r[0]}</b><span class="d">${r[1]}</span><span class="c">${r[2]}</span></div>`).join('')}</div></div>`;
+  const sw=o=>`<div class="sw${o?' on':''}"></div>`;
+  const K={linux:[['Super','U'],['Super','Shift','U']],windows:[['Ctrl','Alt','U'],['Ctrl','Alt','P']],macos:[['⌃','⌥','U'],['⌃','⌥','P']]}[st.os].map(k=>k.map(x=>`<kbd>${x}</kbd>`).join(' '));
+  return `<div class="page">${ph('Settings','')}
+  ${g('General',[['Appearance','System, Light or Dark','<div class="seg"><button aria-pressed="true">System</button><button>Light</button><button>Dark</button></div>'],['Show by default','Apps only; ⌃H adds command-line tools and system packages','<span class="btn">Apps ▾</span>']])}
+  ${g('Shortcuts',[['Open apps',st.os==='linux'?'<span style="color:var(--warn)">Caelestia also uses Super+U. Remove its bind in hypr-user.lua; Control binds at runtime and never edits your config.</span>':'Super+U is taken by the system here, so the default differs',K[0]],['Open processes',st.os==='windows'?'Ctrl+Shift+Esc stays with Windows Task Manager':'Opens the processes popup',K[1]]])}
+  ${g('Sources',OSSRC[st.os].slice(0,5).map(s=>[SRC[s][0],s==='aur'?'Helper: paru (found). Whole PKGBUILD on first install, diff on every update':s==='pacman'?'Password through polkit':s==='flatpak'?'User and system installations':'Found',sw(1)]).concat([['Install order','Which source is recommended first','<span class="btn">Repo, Flatpak, AUR ▾</span>']]))}
+  ${g('Updates',[['Check for updates','Once a day by a system timer; nothing stays running',sw(1)],['How you hear about them','Badge in Control and a dot on Tools\' tray icon','<span class="btn">Badge only ▾</span>'],['Snapshot before updates','When an update touches the kernel or core packages',sw(1)]])}
+  ${g('Processes',[['Keep an hour of history','A small sampler records CPU, memory, disk and network per app (about 5 MB). Off: graphs start when you open Control',sw(0)],['Network per app',st.os==='linux'?'Needs a small helper set up once (asks for your password the first time)':'Uses the system\'s own counters',sw(1)]])}
+  ${g('Safety',[['Protected packages and services','Hidden by default; removing one needs its name typed','<span class="btn">Edit list</span>'],['Remove data on uninstall','Off: tick it per uninstall with D',sw(0)],['Deleted files','Go to the Trash, never deleted outright',sw(1)]])}
+  ${g('Connected apps',[['Arcade Tools','Installs, updates and removes Arcade apps for Control','<span class="chip ok">Connected</span>'],['Arcade Box','Its process, folder size and system info tools open Control; Flows can start when Control installs or removes an app','<span class="chip">Not running</span>']])}
+  ${g('About',[['Version 0.1.0 · stable','Updates are managed by Arcade Tools','<span class="btn">Open Tools</span>']])}</div>`;
+}
+function fullBody(){
+  let c;
+  if(st.page==='installed'){
+    const all=apps(),by={};for(const a of all)by[a.src]=(by[a.src]||0)+a.size;const tot=all.reduce((s,a)=>s+a.size,0);
+    c=`<div class="main">${header()}<div style="padding:10px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px"><div class="meter">${Object.entries(by).map(([s,v])=>`<i style="flex:${v};background:${SRC[s][1]}"></i>`).join('')}</div><div class="legend">${Object.entries(by).map(([s,v])=>`<span><i style="background:${SRC[s][1]}"></i>${SRC[s][0]} ${mb(v)}</span>`).join('')}<span style="margin-left:auto">${all.length} installed · ${mb(tot)} · sort: name ▾</span></div></div><div class="body"><div class="list" id="lst">${listHTML()}</div><div class="pane">${pane()}</div></div>${strip()}<div class="hint">${hints()}</div></div>`;
+  } else if(st.page==='processes') c=pProcesses();
+  else c=`<div class="main">${({updates:pUpdates,discover:pDiscover,startup:pStartup,storage:pStorage,cleanup:pCleanup,system:pSystem,logs:pLogs,activity:pActivity,settings:pSettings})[st.page]()}${strip()}</div>`;
+  return side()+c;
+}
+
+/* ---------- screens ---------- */
+const S=[
+ ['Apps popup (Super+U)',[
+  ['open','Super+U opens Control','Opens in under 100 ms, centred on the focused monitor, 880×540, focus in the search field. The list is apps only (things you launch); the right pane shows the selected app live, like fzf\'s preview.',{}],
+  ['search','Search: installed and available','One box searches both. Installed matches come first, then Available, grouped by app with every source that has it. Matching is instant from a cached index; sources refresh while the window is open.',{q:'obs',sel:0}],
+  ['details','Details, permissions, problems','Enter expands the right pane: permissions (the Flatseal replacement, with toggles), data folders, dependencies, and the app\'s own recent crashes and errors from the system log.',{q:'discord',pane:'more'}],
+  ['review','Uninstall: review in the pane','Del turns the right pane into the review: what goes, how much space comes back, and how Control removes it (pacman, flatpak, its own uninstaller…). Enter confirms, Esc steps back.',{q:{linux:'zed',windows:'code',macos:'zed'},pane:'review'}],
+  ['data','Uninstall with data','D ticks "Also remove its data" and lists the exact folders and sizes. Off by default. Data goes to the Trash.',{q:'discord',pane:'review',data:true}],
+  ['own','App with its own uninstaller','Apps that came with an uninstaller (an install script, a Windows uninstaller, a vendor .app) are removed by it; Control only cleans up what it leaves.',{q:{linux:'ab download',windows:'discord',macos:'logi'},pane:'review'}],
+  ['core','Core package: type its name','Core packages are hidden until ⌃H. Removing one shows a red warning and needs its name typed; Enter does nothing until it matches.',{q:{linux:'linux',windows:'edge',macos:'safari'},scope:'all',pane:'review',typed:{linux:'linux-cach',windows:'Microsoft.Ed',macos:'com.apple.Sa'}}],
+  ['batch','Several at once','Tab marks apps, like the TUI. Del reviews them together, grouped by source, with one password prompt for all package-manager removals.',{marked:{linux:['com.discordapp.Discord','celluloid','yt-dlp'],windows:['Discord','7zip.7zip','python'],macos:['com.hnc.Discord','904280696','ripgrep']},scope:'all',pane:'batch'}],
+  ['install','Install: pick a source','An app that isn\'t installed shows every source that has it, recommended first (official repo, then Flatpak or the Store, AUR last). ← → picks, Enter installs.',{q:'obsidian',sel:0}],
+  ['pkgbuild','AUR: review the PKGBUILD','Picking an AUR source shows the PKGBUILD before anything builds; updates show only the diff.',{q:'obsidian',sel:0,srcPick:1,pane:{linux:'pkgbuild',windows:'details',macos:'details'}}],
+  ['jobs','Jobs keep running','Confirming starts a job: the row shows progress and a strip above the keys lists running jobs. Keep searching and starting more. Esc closes the window; jobs finish, a notification says when, then Control exits.',{jobs:{linux:[{id:'com.discordapp.Discord',n:'Discord',verb:'Updating',p:64},{id:'zen-browser-bin',n:'Zen Browser',verb:'Updating',p:22},{id:'onlyoffice-bin',n:'ONLYOFFICE',verb:'Queued:',p:0}],windows:[{id:'Discord',n:'Discord',verb:'Updating',p:64},{id:'Microsoft.VisualStudioCode',n:'Visual Studio Code',verb:'Updating',p:22}],macos:[{id:'com.hnc.Discord',n:'Discord',verb:'Updating',p:64},{id:'dev.zed.Zed',n:'Zed',verb:'Updating',p:22}]}}],
+  ['log','Live log','⌃L swaps the pane for the real command output of the running job.',{jobs:{linux:[{id:'com.discordapp.Discord',n:'Discord',verb:'Updating',p:64}],windows:[{id:'Discord',n:'Discord',verb:'Updating',p:64}],macos:[{id:'com.hnc.Discord',n:'Discord',verb:'Updating',p:64}]},pane:'log'}],
+  ['pw','Waiting for your password','Package-manager and system-service changes ask through your system\'s own prompt (polkit, UAC, the macOS admin dialog). Control never sees the password.',{q:{linux:'nautilus',windows:'steam',macos:'zed'},pw:true}],
+  ['error','Something went wrong','Errors say what failed, why, and what to do, in the kit\'s wording; the raw output is right below.',{q:{linux:'nautilus',windows:'steam',macos:'zed'},err:true}],
+  ['arcade','Arcade apps go through Tools','Arcade apps are listed like anything else; install, update and uninstall hand off to Arcade Tools.',{q:{linux:'arcade find',windows:'arcade box',macos:'arcade look'}}],
+  ['nothing','Nothing matches','',{q:'qwzx'}],
+  ['closed','Closed','Esc on an empty search closes Control at once. Jobs keep running until they finish, then it exits: nothing stays resident.',{open:false}],
+ ]],
+ ['Processes popup (Super+Shift+U)',[
+  ['p-open','Running apps, grouped','Same two-pane popup: running apps grouped with all their processes, background services below. Header shows CPU, memory, GPU and temperature. The right pane has live graphs (from when you opened it, or the last hour with history on).',{surface:'procs'}],
+  ['p-expand','Expanded into processes','→ opens a group into its processes with PID, CPU and memory; ← closes it. An orphaned process (T3 Code\'s leftover backend) is flagged.',{surface:'procs',exp:{linux:['T3 Code'],windows:['Visual Studio Code'],macos:['Discord']},sel:{linux:1,windows:0,macos:1}}],
+  ['p-quit','Quit, then force quit','⌦ asks the app to close, like closing its window; ⇧⌦ force quits. If a normal quit hasn\'t worked after 5 s, Control offers force quit.',{surface:'procs',quit:true}],
+  ['p-core','System processes are protected','Background processes your desktop needs (compositor, shell, audio, WindowServer) are shown but can\'t be quit from here.',{surface:'procs',q:{linux:'hypr',windows:'explorer',macos:'window'},quit:true}],
+ ]],
+ ['Full app (⌃↵ grows the same window)',[
+  ['f-installed','Installed','The same window grown to 1180×740: same search and selection, plus a sidebar and what uses your disk by source. ⌃↵ shrinks it back.',{mode:'full',page:'installed',sel:1}],
+  ['f-updates','Updates','Grouped by source; Update all asks for one password. AUR updates show their diff first. A snapshot is taken first when the kernel or core packages change.',{mode:'full',page:'updates'}],
+  ['f-discover','Discover','Browse by category; one card per app with every source that has it.',{mode:'full',page:'discover'}],
+  ['f-processes','Processes','The processes popup grown: four live graphs on top (the Mission Center replacement), the grouped list and the same right pane below.',{mode:'full',page:'processes',surface:'procs'}],
+  ['f-startup','Startup and services','Everything that starts at login, from every place it can be set, plus user and system services: on/off at boot, start, stop, restart. System changes ask for your password; desktop-critical services are locked.',{mode:'full',page:'startup'}],
+  ['f-storage','Storage','The disk usage map: drives on top, a treemap strip for the overview, and a keyboard list like ncdu. Replaces Baobab and Filelight, and takes over Box\'s folder size tool.',{mode:'full',page:'storage'}],
+  ['f-cleanup','Cleanup','Caches, orphaned packages, unused runtimes, leftovers, broken launchers and old snapshots. Found, never cleaned without a review.',{mode:'full',page:'cleanup'}],
+  ['f-system','System info','Hardware and OS summary, live sensors (temperatures, fans, power), battery wear and drive health. Takes over Box\'s System information tool.',{mode:'full',page:'system'}],
+  ['f-logs','Logs','The system log made readable, filtered to this boot and errors by default. Each app\'s problems also show in its own details.',{mode:'full',page:'logs'}],
+  ['f-activity','Activity','Every job Control ran, with its log, and Roll back or Undo where it\'s possible.',{mode:'full',page:'activity'}],
+  ['f-settings','Settings','Standard Arcade sections, plus Sources, Updates, Processes and Safety.',{mode:'full',page:'settings'}],
+ ]]];
+const KEYS=[['Apps popup'],['Type','Search'],['↑ ↓','Move'],['↵','Details · Install · Confirm'],['⌦','Uninstall (review)'],['⇥','Mark for a batch'],['D','Include data in an uninstall'],['⌃U','Update'],['⌃H','Show command-line tools and system packages'],['Processes popup'],['→ ←','Expand or collapse an app'],['⌦','Quit'],['⇧⌦','Force quit'],['⌃I','Open the app in Apps'],['Both'],['⌃L','Live log of running jobs'],['⌃↵','Grow into the full app / shrink'],['Esc','One step back; closes on an empty search']];
+$('#keys').innerHTML=KEYS.map(k=>k.length===1?`<h4>${k[0]}</h4>`:`<kbd>${k[0]}</kbd><span>${k[1]}</span>`).join('');
+let n=0;$('#idx').innerHTML=S.map(([g,l])=>`<h3>${g}</h3>`+l.map(s=>`<button class="scr" data-s="${s[0]}"><b>${++n}</b>${esc(s[1])}</button>`).join('')).join('');
+const FLAT=S.flatMap(g=>g[1]);
+let timer=null;
+function go(id){
+  const s=FLAT.find(x=>x[0]===id);if(!s)return;
+  const pick=v=>v&&typeof v==='object'&&!Array.isArray(v)&&'linux' in v?v[st.os]:v;
+  const pre=JSON.parse(JSON.stringify(s[3]));for(const k in pre)pre[k]=pick(pre[k]);
+  Object.assign(st,{open:true,mode:'popup',surface:'apps',page:'installed',q:'',sel:0,pane:'details',scope:'apps',data:false,typed:'',srcPick:0,jobs:[],toast:'',err:false,pw:false,removed:new Set(),quit:false,force:false,dsel:0},pre);
+  st.marked=new Set(pre.marked||[]);st.exp=new Set(pre.exp||[]);st.screen=id;
+  $('#nt').textContent=s[1];$('#nb').innerHTML=s[2]?`<p>${esc(s[2])}</p>`:'<p>The empty state follows the kit: what happened, then how to get somewhere.</p>';
+  document.querySelectorAll('.scr').forEach(b=>b.setAttribute('aria-current',b.dataset.s===id));
+  draw();
+}
+function draw(){
+  const f=$('#fit'),had=document.activeElement&&document.activeElement.id==='win';
+  if(!st.open) f.innerHTML=`<div class="closed"><div><b style="color:var(--text);font-size:14px">Control is closed</b><br>${st.jobs.length?'Jobs are still finishing in the background.':'Nothing is running.'}<br><button class="btn p" id="reopen">Press Super+U</button></div></div>`;
+  else f.innerHTML=`<div class="win ${st.mode}" tabindex="0" id="win">${st.mode==='popup'?(st.surface==='procs'?procsBody():appsBody()):fullBody()}${st.toast?`<div class="toast">${esc(st.toast)}</div>`:''}</div>`;
+  fit();
+  if(had&&$('#win'))$('#win').focus({preventScroll:true});
+  const s=document.querySelector('.row.sel');if(s)s.scrollIntoView({block:'nearest'});
+}
+function fit(){
+  const stage=$('#stage'),f=$('#fit'),full=st.open&&st.mode==='full',w=full?1180:880,h=full?740:540;
+  const pad=parseFloat(getComputedStyle(stage).paddingLeft)||0,avail=stage.clientWidth-pad*2;
+  const k=Math.min(1,avail/w);f.style.transform=`scale(${k})`;f.style.width=w+'px';f.style.height=h+'px';
+  stage.style.height=(h*k+pad*2)+'px';f.style.marginLeft=Math.max(0,(avail-w*k)/2)+'px';
+}
+const fitObs=new ResizeObserver(fit);fitObs.observe($('#stage'));
+
+/* ---------- behaviour ---------- */
+function toast(t){st.toast=t;draw();clearTimeout(toast.t);toast.t=setTimeout(()=>{st.toast='';draw()},2200)}
+function startJob(a,verb,done){
+  st.jobs.push({id:a.id,n:a.n,verb,p:2,done:done.fn,msg:done.msg});
+  if(!timer) timer=setInterval(()=>{
+    if(!st.jobs.length){clearInterval(timer);timer=null;return}
+    const j=st.jobs[0]; j.p=Math.min(100,j.p+9+Math.random()*9);
+    if(j.p>=100){st.jobs.shift();if(j.done)j.done();toast(j.msg||(j.n+': done'))} else draw();
+  },380);
+}
+function confirmRemove(list){
+  st.pane='details';
+  for(const a of list) startJob(a,'Uninstalling',{fn:()=>{st.removed.add(a.id);st.marked.delete(a.id);st.sel=Math.max(0,st.sel-1)},msg:`Uninstalled ${a.n}. Freed ${mb(a.size+(st.data&&a.data?a.data.reduce((s,d)=>s+d[1],0):0))}.`});
+  st.data=false;draw();
+}
+function procKey(e,k,ctrl){
+  const r=prows(),x=pcur(),handled=()=>{e.preventDefault();draw()};
+  if(st.quit){
+    if(k==='Escape'){st.quit=false;st.force=false;return handled()}
+    if(k==='Enter'&&x&&!x.p.core){const p=x.p;st.quit=false;st.removed.add('p:'+p.n);st.sel=Math.max(0,Math.min(st.sel,prows().length-1));toast(`${st.force?'Force quit':'Quit'} ${p.n}. Freed ${mb(p.ram)}.`);st.force=false;return e.preventDefault()}
+    return e.preventDefault();
+  }
+  if(ctrl&&(k==='i'||k==='I')){if(x&&x.p.app){st.surface='apps';st.q=DATA[st.os].find(a=>a.id===x.p.app)?.n.toLowerCase()||'';st.sel=0;st.pane='more';if(st.mode==='full')st.page='installed'}return handled()}
+  if(ctrl&&(k==='s'||k==='S')){toast('Sorted by CPU');return e.preventDefault()}
+  if(ctrl) return;
+  if(k==='ArrowDown'){st.sel=Math.min(r.length-1,st.sel+1);return handled()}
+  if(k==='ArrowUp'){st.sel=Math.max(0,st.sel-1);return handled()}
+  if(k==='ArrowRight'&&x&&!x.k){st.exp.add(x.p.n);return handled()}
+  if(k==='ArrowLeft'&&x){if(x.k){st.sel=r.findIndex(y=>y.p===x.p&&!y.k)}st.exp.delete(x.p.n);return handled()}
+  if(k==='Enter'&&x&&!x.k){st.exp.has(x.p.n)?st.exp.delete(x.p.n):st.exp.add(x.p.n);return handled()}
+  if(k==='Delete'||(k==='Backspace'&&e.shiftKey&&!st.q)){if(x){st.quit=true;st.force=e.shiftKey}return handled()}
+  if(k==='Escape'){if(st.q){st.q='';st.sel=0}else if(st.mode==='full'){st.mode='popup'}else st.open=false;return handled()}
+  if(k==='Backspace'){st.q=st.q.slice(0,-1);st.sel=0;return handled()}
+  if(k.length===1){st.q+=k;st.sel=0;return handled()}
+}
+function key(e){
+  if(!st.open) return;
+  const ctrl=e.ctrlKey||e.metaKey, k=e.key, handled=()=>{e.preventDefault();draw()};
+  if(ctrl&&k==='Enter'){st.mode=st.mode==='popup'?'full':'popup';st.page=st.surface==='procs'?'processes':'installed';return handled()}
+  if(st.mode==='full'&&!['installed','processes'].includes(st.page)){
+    if(k==='Escape'){st.mode='popup';return handled()}
+    if(st.page==='storage'){const L=DU[st.os].items;if(k==='ArrowDown'){st.dsel=Math.min(L.length-1,st.dsel+1);return handled()}if(k==='ArrowUp'){st.dsel=Math.max(0,st.dsel-1);return handled()}if(k==='Enter'){toast('Opened '+L[st.dsel][0]);return e.preventDefault()}if(k==='Delete'){toast('Review: move '+L[st.dsel][0]+' to Trash?');return e.preventDefault()}}
+    return;
+  }
+  if(st.surface==='procs') return procKey(e,k,ctrl);
+  const r=rows().all, a=cur();
+  if(st.err||st.pw){if(k==='Escape'){st.err=false;st.pw=false;return handled()}return}
+  if(st.pane==='review'&&a&&a.core){
+    if(k==='Escape'){st.pane='details';st.typed='';return handled()}
+    if(k==='Backspace'){st.typed=st.typed.slice(0,-1);return handled()}
+    if(k==='Enter'){if(st.typed===a.id)confirmRemove([a]);else toast('Type the package name exactly to confirm');return e.preventDefault()}
+    if(k.length===1&&!ctrl){st.typed+=k;return handled()}
+    return;
+  }
+  if(st.pane==='review'||st.pane==='batch'){
+    if(k==='Escape'){st.pane='details';return handled()}
+    if(k==='d'||k==='D'){st.data=!st.data;return handled()}
+    if(k==='Enter'){if(a&&a.arcade&&st.pane==='review'){toast('Opened Arcade Tools to uninstall '+a.n);st.pane='details';return handled()}confirmRemove(st.pane==='batch'?apps().filter(x=>st.marked.has(x.id)):[a]);return e.preventDefault()}
+    return;
+  }
+  if(st.pane==='pkgbuild'){
+    if(k==='Escape'){st.pane='details';return handled()}
+    if(k==='Enter'){const x=a.alts[st.srcPick];st.pane='details';startJob({id:x.id,n:x.n},'Building',{fn:()=>{},msg:`Installed ${x.n} from the AUR.`});return handled()}
+    return;
+  }
+  if(st.pane==='log'&&(k==='Escape'||(ctrl&&(k==='l'||k==='L')))){st.pane='details';return handled()}
+  if(ctrl&&(k==='l'||k==='L')){st.pane='log';return handled()}
+  if(ctrl&&(k==='h'||k==='H')){st.scope=st.scope==='all'?'apps':'all';st.sel=0;return handled()}
+  if(ctrl&&(k==='u'||k==='U')){if(a&&a.upd&&!a.avail)startJob(a,'Updating',{fn:()=>{a.ver=a.upd;delete a.upd},msg:`Updated ${a.n} to ${a.upd}.`});return handled()}
+  if(ctrl&&(k==='o'||k==='O')){if(a&&!a.avail)toast('Opened '+a.n);return e.preventDefault()}
+  if(ctrl) return;
+  if(k==='ArrowDown'){st.sel=Math.min(r.length-1,st.sel+1);st.srcPick=0;if(st.pane==='more')st.pane='details';return handled()}
+  if(k==='ArrowUp'){st.sel=Math.max(0,st.sel-1);st.srcPick=0;if(st.pane==='more')st.pane='details';return handled()}
+  if(k==='ArrowRight'&&a&&a.avail){st.srcPick=Math.min(a.alts.length-1,st.srcPick+1);return handled()}
+  if(k==='ArrowLeft'&&a&&a.avail){st.srcPick=Math.max(0,st.srcPick-1);return handled()}
+  if(k==='Enter'){
+    if(!a) return e.preventDefault();
+    if(a.avail){const x=a.alts[st.srcPick];if(x.src==='aur'){st.pane='pkgbuild';return handled()}startJob({id:x.id,n:x.n},'Installing',{fn:()=>{DATA[st.os].push(A(x.n,x.id,x.src,x.ver,x.size,'Installed just now',{date:'Today'}))},msg:`Installed ${x.n} from ${SRC[x.src][0]}.`});return handled()}
+    if(a.arcade){toast('Opened Arcade Tools');return e.preventDefault()}
+    st.pane=st.pane==='more'?'details':'more';return handled();
+  }
+  if(k==='Delete'||(k==='Backspace'&&e.shiftKey)){if(st.marked.size){st.pane='batch';return handled()}if(a&&!a.avail){st.pane='review';st.typed='';return handled()}return e.preventDefault()}
+  if(k==='Tab'){if(a&&!a.avail){st.marked.has(a.id)?st.marked.delete(a.id):st.marked.add(a.id);st.sel=Math.min(r.length-1,st.sel+1)}return handled()}
+  if(k==='Escape'){if(st.pane==='more')st.pane='details';else if(st.q){st.q='';st.sel=0}else if(st.marked.size)st.marked.clear();else if(st.mode==='full')st.mode='popup';else st.open=false;return handled()}
+  if(k==='Backspace'){st.q=st.q.slice(0,-1);st.sel=0;st.pane='details';return handled()}
+  if(k.length===1){st.q+=k;st.sel=0;st.srcPick=0;st.pane='details';return handled()}
+}
+document.addEventListener('keydown',e=>{const w=$('#win');if(w&&(document.activeElement===w||w.contains(document.activeElement)))key(e)});
+$('#fit').addEventListener('click',e=>{
+  const w=$('#win');if(w)w.focus({preventScroll:true});
+  const t=e.target.closest('[data-i],[data-page],[data-act],[data-pick],[data-du],#reopen');if(!t)return;
+  if(t.id==='reopen'){st.open=true;draw();$('#win').focus({preventScroll:true});return}
+  if(t.dataset.i!=null){st.sel=+t.dataset.i;st.srcPick=0;st.quit=false;if(st.pane==='more'||st.pane==='review')st.pane='details'}
+  if(t.dataset.page){st.page=t.dataset.page;st.surface=st.page==='processes'?'procs':'apps';st.sel=0;st.quit=false}
+  if(t.dataset.pick!=null)st.srcPick=+t.dataset.pick;
+  if(t.dataset.du!=null)st.dsel=+t.dataset.du;
+  if(t.dataset.act==='scope'){st.scope=st.scope==='all'?'apps':'all';st.sel=0}
+  if(t.dataset.act==='data')st.data=!st.data;
+  if(t.dataset.act==='updates'){st.mode='full';st.page='updates'}
+  draw();const w2=$('#win');if(w2)w2.focus({preventScroll:true});
+});
+$('#idx').addEventListener('click',e=>{const b=e.target.closest('.scr');if(b){go(b.dataset.s);history.replaceState(null,'','#'+b.dataset.s);const w=$('#win');if(w)w.focus({preventScroll:true})}});
+$('#os').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.os=b.dataset.os;document.querySelectorAll('#os button').forEach(x=>x.setAttribute('aria-pressed',x===b));go(st.screen)});
+window.addEventListener('hashchange',()=>go(location.hash.slice(1)||'open'));
+go(FLAT.some(x=>x[0]===location.hash.slice(1))?location.hash.slice(1):'open');
+}
+</script>
+</body>
+</html>
