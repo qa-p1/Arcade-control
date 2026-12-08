@@ -257,7 +257,9 @@ pub mod hyprland {
             let described = binding["description"].as_str().filter(|s| !s.is_empty());
             // Our own binds: Lua binds by their description (Hyprland lists them as `__lua` with a reference
             // number), `exec` binds by the command.
-            if described.is_some_and(|d| d.starts_with(OWN_DESCRIPTION)) || (dispatcher == "exec" && argument.starts_with(own_exe) && argument.contains(" --toggle ")) {
+            if described.is_some_and(|d| d.starts_with(OWN_DESCRIPTION))
+                || (dispatcher == "exec" && argument.starts_with(own_exe) && argument.contains(" --toggle "))
+            {
                 continue;
             }
             let description = described.map(str::to_string).unwrap_or_else(|| format!("{dispatcher} {argument}").trim().to_string());
@@ -277,7 +279,8 @@ pub mod hyprland {
         if !out.status.success() {
             return Err("Couldn't check Hyprland shortcuts. Check that Hyprland is running, then try again.".into());
         }
-        parse_bindings(&out.stdout, &super::shell_quote(&arcade_link::manifest::current_executable())).map_err(|_| "Couldn't read Hyprland shortcuts. Try again after reloading Hyprland.".into())
+        parse_bindings(&out.stdout, &super::shell_quote(&arcade_link::manifest::current_executable()))
+            .map_err(|_| "Couldn't read Hyprland shortcuts. Try again after reloading Hyprland.".into())
     }
 
     fn hyprctl(args: &[&str]) -> Result<(), String> {
