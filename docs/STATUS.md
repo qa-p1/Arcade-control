@@ -63,6 +63,11 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Merged
 
+- Arcade-tools #92 (79aae97, squash): the next update-signing key 77572AEF081320ED beside the current one, and
+  version 1.2.0. Green on every check except macOS, which never got a runner (GitHub capacity); the owner said to
+  stop waiting on macOS capacity. Tagged `v1.2.0-rc.1` for Tools' Release → Gates → Promote.
+- Arcade-control #12 (ac49d49): DECISIONS C24 and this STATUS for rc.5. All 15 checks green.
+
 - Arcade-control #10 (c4bd6be): pin Link v1.3.2. Tagged `v1.0.0-rc.5`; Release published it on the test channel
   (prerelease, all three packages). Gates on rc.5 with previous = rc.3 (run 48120514580): all 10 jobs green
   (published files, Windows installer, Linux AppImage, macOS DMG, conformance, Hyprland e2e, Tier 2 smoke on
@@ -100,9 +105,11 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Open PRs
 
-- Arcade-tools #92: the next update-signing key (77572AEF081320ED) beside the current one, and version 1.2.0. Merge
-  on green, then release Tools 1.2.0 (tag.yml rc → Release → Gates → Promote).
-- Arcade-control (this branch): DECISIONS C24 and this STATUS.
+- Arcade-control (this branch): STATUS after Arcade-tools #92.
+
+## In flight
+
+- Tools `v1.2.0-rc.1`: Release, then Gates (previous = `v1.1.7`), then Promote.
 
 ## Next
 
