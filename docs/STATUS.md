@@ -42,25 +42,34 @@ DECISIONS C10, C11, C18 and C19 record the choices this needed.
 ## Budgets
 
 GitHub runner (Xvfb + llvmpipe, 4 cores, demo profile, `scripts/budgets.py`), measured on the **published** files in
-Gates. The 1.0.0 column is the promoted rc.3; the local column is this session's container on the same software
-renderer.
+Gates. The 1.0.0 column is rc.5, the rc being promoted; the local column is a cloud container on the same software
+renderer. rc.5's Gates runner was slower across every timing (cold and warm both ~35% above rc.3 on unchanged
+startup code), so its warm show missed 100 ms there; memory and sizes are unchanged.
 
-| Budget | Target | 1.0.0 = rc.3 (Gates) | rc.2 (Gates) | Local | |
+| Budget | Target | 1.0.0 = rc.5 (Gates) | rc.3 (Gates) | Local | |
 |---|---|---|---|---|---|
-| Cold show, apps popup | ≤ 150 ms | median 191 ms, p90 204 ms | median 197 ms | 254 ms (rc.4 branch) | misses: R1, C1; profiled in C23 (GL init on llvmpipe) |
-| Cold show, processes popup | ≤ 150 ms | median 168 ms, p90 192 ms | median 177 ms | 240 ms (rc.4 branch) | misses: R1, C1 |
-| Warm show (Keep ready, opt-in) | ≤ 100 ms | median 86 ms, p90 94 ms | median 106 ms | 54–65 ms | pass (C17) |
-| Hidden Keep ready process | ≤ 45 MB PSS | 4.5 MB | 3.1 MB | 41.0 MB | pass (runners reclaim the idle pages) |
-| Window PSS, apps popup | ≤ 60 MB | 40.6 MB | 40.4 MB | 50.5 MB | pass |
-| Window PSS, processes popup | ≤ 70 MB | 41.4 MB | 41.1 MB | 51.2 MB | pass |
-| Window PSS, full app + Storage | ≤ 90 MB | 42.8 MB | 42.6 MB | 52.5 MB | pass |
+| Cold show, apps popup | ≤ 150 ms | median 264 ms, p90 271 ms | median 191 ms, p90 204 ms | 254 ms (rc.4 branch) | misses: R1, C1; profiled in C23 (GL init on llvmpipe) |
+| Cold show, processes popup | ≤ 150 ms | median 246 ms, p90 281 ms | median 168 ms, p90 192 ms | 240 ms (rc.4 branch) | misses: R1, C1 |
+| Warm show (Keep ready, opt-in) | ≤ 100 ms | median 116 ms, p90 126 ms | median 86 ms, p90 94 ms | 54–65 ms | rc.3 pass (C17); rc.5 miss on a slower runner, real-GPU check in LOCAL-PROMPTS C5 |
+| Hidden Keep ready process | ≤ 45 MB PSS | 5.0 MB | 4.5 MB | 41.0 MB | pass (runners reclaim the idle pages) |
+| Window PSS, apps popup | ≤ 60 MB | 41.1 MB | 40.6 MB | 50.5 MB | pass |
+| Window PSS, processes popup | ≤ 70 MB | 42.0 MB | 41.4 MB | 51.2 MB | pass |
+| Window PSS, full app + Storage | ≤ 90 MB | 44.0 MB | 42.8 MB | 52.5 MB | pass |
 | Background idle (keeper) | PERF-1 8/12 MB | | | 4.6 / 6.4 MB | pass |
 | History sampler (opt-in) | ≤ 8 MB | | | 2.7 / 3.1 MB PSS/RSS | pass |
-| AppImage / setup / DMG size | ≤ 25 MB | 10.3 / 7.0 / 15.4 MB | 10.3 MB | | pass |
+| AppImage / setup / DMG size | ≤ 25 MB | 10.0 / 6.8 / 15.1 MB | 10.3 / 7.0 / 15.4 MB | | pass |
 
 Every CI run and every Gates run reprints these in the job summary, and a failed measurement fails the step.
 
 ## Merged
+
+- Arcade-control #10 (c4bd6be): pin Link v1.3.2. Tagged `v1.0.0-rc.5`; Release published it on the test channel
+  (prerelease, all three packages). Gates on rc.5 with previous = rc.3 (run 48120514580): all 10 jobs green
+  (published files, Windows installer, Linux AppImage, macOS DMG, conformance, Hyprland e2e, Tier 2 smoke on
+  sway, kwin, mutter and X11). main's push CI had one macOS live job cancelled for runner capacity ("not acquired
+  by Runner"); the owner said to stop waiting on macOS capacity.
+- Signing key (owner's machine, 2026-12-08): `arcade-link keygen --secret-to-gh qa-p1/Arcade-control` (Link v1.3.2)
+  set Control's `ARCADE_UPDATE_SIGNING_KEY`; public key `77572AEF081320ED`, DECISIONS C24.
 
 - Arcade-Link #102 (8285f7b), tagged `v1.3.2`: the desktop e2e's System packages step has a deadline per apt attempt,
   a 20 s request timeout and a mirror fallback. A stalled runner mirror had failed Control's rc.4 release twice in a
@@ -91,25 +100,23 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Open PRs
 
-- Arcade-control (this branch): pin Link v1.3.2. Merge on green, then tag `v1.0.0-rc.5` and run Gates with
-  previous = `v1.0.0-rc.3`.
+- Arcade-tools #92: the next update-signing key (77572AEF081320ED) beside the current one, and version 1.2.0. Merge
+  on green, then release Tools 1.2.0 (tag.yml rc → Release → Gates → Promote).
+- Arcade-control (this branch): DECISIONS C24 and this STATUS.
 
 ## Next
 
-1. **Owner: give Control the update-signing key, then run Promote with `rc-tag` = `v1.0.0-rc.3`.** Promote ran and
-   stopped at its own check: `ARCADE_UPDATE_SIGNING_KEY is missing; nothing is published unsigned`. The fleet's private
-   key lives only in the other apps' Actions secrets (Link docs/SIGNING.md: never written to disk), so it can't be
-   copied, and only an owner can set a secret. Two ways, both from SIGNING.md:
-   - rotate: `arcade-link keygen --secret-to-gh qa-p1/Arcade-control`, commit the printed public key to Tools as the
-     *next* key, release Tools, run Promote; later set the same key on the other apps to finish the rotation; or
-   - regenerate the fleet key with `--secret-to-gh` for every app repo including `qa-p1/Arcade-control`, and commit
-     the new public key to Tools as the current key (stable updates of the other apps then wait for that Tools).
-   The rc.3 files are the ones Gates verified; Promote republishes those bytes, no rebuild.
-2. The owner's desktop checks in the right-hand column of the LOCAL-PROMPTS table: any failure there becomes a 1.0.x
-   fix.
+1. Promote Control: `promote.yml` with `rc-tag` = `v1.0.0-rc.5`, once Tools 1.2.0 (which trusts the new key) is
+   stable. Check v1.0.0 is not a prerelease, has manifest.json and manifest.json.sig, and that minisign verifies it
+   against `RWTtIBMI7ypXd2e6bvUK9qv90hXlZDah1rduNv2vW/5wzzx9ly+0+g/F`.
+2. Install Control 1.0.0 through Tools 1.2.0 on the owner's Arch desktop.
+3. The owner's desktop checks in the right-hand column of the LOCAL-PROMPTS table (A, B, C on Linux; D and E on
+   the Windows and Mac machines): any failure there becomes a 1.0.x fix.
+4. Finish the rotation: set the new key on the other apps' repos at their next rotation; drop 960D066D55F93A94 from
+   Tools one release after that.
 
 ## Open / blocked
 
-- Stable 1.0.0: blocked on the signing key above (owner only).
+- Stable 1.0.0: waits for Tools 1.2.0 (the key is set).
 - Windows per-app network needs an elevated ETW sampler: not in 1.0. The column shows "—".
 - The right-hand column of the LOCAL-PROMPTS table needs the owner's machines.
