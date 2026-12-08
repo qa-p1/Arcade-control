@@ -11,6 +11,10 @@ on:
       sha:
         description: Full SHA of a commit on main
         required: true
+      macos:
+        description: Build the macOS DMG (off publishes Linux and Windows only, when GitHub has no macOS runners)
+        type: boolean
+        default: true
 permissions:
   contents: write
   actions: write
@@ -40,4 +44,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          MACOS: ${{ format('{0}', inputs.macos) != 'false' }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f macos="$MACOS"

@@ -8,6 +8,12 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      macos:
+        description: Build and test macOS. Release passes false to publish Linux and Windows only when GitHub has no
+          macOS runners; push and pull_request runs always include macOS.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -26,7 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022, macos-15]
+        # A missing input equals false in expressions (null == false), so compare it as text: only an explicit
+        # macos: false from Release drops macOS.
+        os: ${{ fromJSON(format('{0}', inputs.macos) == 'false' && '["ubuntu-24.04", "windows-2022"]' || '["ubuntu-24.04", "windows-2022", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -176,6 +184,7 @@ jobs:
   live-macos:
     name: "live tests (macOS: Homebrew, casks, bundles with data, pkg, system)"
     needs: check
+    if: format('{0}', inputs.macos) != 'false'
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -236,10 +245,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: linux-x64, os: ubuntu-22.04 }
-          - { name: windows-x64, os: windows-2022 }
-          - { name: macos-universal, os: macos-15 }
+        include: ${{ fromJSON(format('{0}', inputs.macos) == 'false' && '[{"name":"linux-x64", "os":"ubuntu-22.04"}, {"name":"windows-x64", "os":"windows-2022"}]' || '[{"name":"linux-x64", "os":"ubuntu-22.04"}, {"name":"windows-x64", "os":"windows-2022"}, {"name":"macos-universal", "os":"macos-15"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

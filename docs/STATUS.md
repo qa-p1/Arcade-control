@@ -84,6 +84,10 @@ Arch, Hyprland, Caelestia (2026-12-09):
 
 ## Merged
 
+- Arcade-control #15 (38a96fb): 1.0.1, `--install` takes Link's whole install contract (`--channel`,
+  `--keep-download`); the package checks install with Tools' exact arguments. All 15 checks green (the macOS jobs
+  missed runners once and got them on the re-run). Folded in #14's STATUS (closed).
+
 - Arcade-tools #92 (79aae97, squash): the next update-signing key 77572AEF081320ED beside the current one, and
   version 1.2.0. Green on every check except macOS, which never got a runner (GitHub capacity); the owner said to
   stop waiting on macOS capacity. Tagged `v1.2.0-rc.1` for Tools' Release → Gates → Promote.
@@ -126,18 +130,21 @@ Arch, Hyprland, Caelestia (2026-12-09):
 
 ## Open PRs
 
-- Arcade-control (this branch): 1.0.1, `--install` takes Link's whole install contract (`--channel`, `--keep-download`),
-  and the package checks install with Tools' exact arguments; plus STATUS (folds in #14).
+- Arcade-control (this branch): Release without macOS (owner's call), DECISIONS, CHANGELOG and STATUS.
 
 
 ## Next
 
-1. Merge this branch, tag `v1.0.1-rc.1`, Release, Gates with previous = `v1.0.0`, Promote `v1.0.1-rc.1`.
-2. Install Control 1.0.1 through Tools 1.2.0 on the owner's Arch desktop, then LOCAL-PROMPTS A, B and C there
-   (D and E on the Windows and Mac machines): any failure becomes a 1.0.x fix.
-3. Link: make conformance install with `--channel stable` too, so every app is checked against Tools' exact
+1. Merge this branch (a `macos` switch for tag → Release → CI, and Gates). Owner's call: 1.0.1 ships for Linux and
+   Windows only, since GitHub had no macOS runners (`v1.0.1-rc.1` was tagged at 38a96fb, and its Release was
+   cancelled after waiting for a macOS runner; nothing was published from it).
+2. Tag `v1.0.1-rc.2` with macos off → Release → Gates (previous = `v1.0.0`, macos off) → Promote.
+3. Install Control 1.0.1 through Tools 1.2.0 on the owner's Arch desktop, then LOCAL-PROMPTS A, B and C there
+   (D on the Windows machine; E waits for a release with a DMG): any failure becomes a 1.0.x fix.
+4. A later rc with macOS on, once runners are back, to give Mac users 1.0.1+.
+5. Link: make conformance install with `--channel stable` too, so every app is checked against Tools' exact
    arguments (Link SPEC's `--install [--silent] [--no-launch] [--channel C]`).
-4. Finish the rotation: set the new key on the other apps' repos at their next rotation; drop 960D066D55F93A94 from
+6. Finish the rotation: set the new key on the other apps' repos at their next rotation; drop 960D066D55F93A94 from
    Tools one release after that.
 
 ## Open / blocked

@@ -19,6 +19,10 @@ on:
       previous:
         description: An earlier release candidate to upgrade from (e.g. v1.0.0-rc.1); empty skips the upgrade gate
         default: ""
+      macos:
+        description: Check the published DMG. Off for an rc published without one (Release with macOS off).
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -132,6 +136,7 @@ jobs:
   macos:
     name: macOS (published DMG)
     needs: published
+    if: format('{0}', inputs.macos) != 'false'
     runs-on: macos-15
     timeout-minutes: 20
     steps:

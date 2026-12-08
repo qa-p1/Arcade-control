@@ -6,6 +6,11 @@
 name: Release
 on:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Build the macOS DMG. Off publishes Linux and Windows only (when GitHub has no macOS runners).
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -32,6 +37,8 @@ jobs:
   ci:
     needs: prepare
     uses: ./.github/workflows/ci.yml
+    with:
+      macos: ${{ format('{0}', inputs.macos) != 'false' }}
   stage:
     needs: [prepare, ci]
     runs-on: ubuntu-24.04
@@ -43,8 +50,10 @@ jobs:
           pattern: package-*
           merge-multiple: true
           path: ${{ runner.temp }}/built
-      - name: Verify the three installers (one AppImage, one Inno installer, one universal dmg)
-        run: python3 scripts/prepare-release.py "$RUNNER_TEMP/built" "$RUNNER_TEMP/release" --channel beta --notes "https://github.com/$GITHUB_REPOSITORY/releases/tag/${{ needs.prepare.outputs.tag }}"
+      - name: Verify the installers (one AppImage, one Inno installer, one universal dmg unless macOS is off)
+        env:
+          NO_MACOS: ${{ format('{0}', inputs.macos) == 'false' && '--no-macos' || '' }}
+        run: python3 scripts/prepare-release.py "$RUNNER_TEMP/built" "$RUNNER_TEMP/release" --channel beta --notes "https://github.com/$GITHUB_REPOSITORY/releases/tag/${{ needs.prepare.outputs.tag }}" $NO_MACOS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-control

@@ -14,6 +14,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `--silent`, `--no-launch`, `--channel stable|nightly` (recorded in the install receipt) and `--keep-download`. The
   package checks in CI and Gates install with Tools' exact arguments.
 
+### Packages
+- Linux AppImage and Windows installer only. GitHub had no macOS runners, so there is no macOS DMG for 1.0.1; macOS
+  stays on 1.0.0 until a later release includes one.
+
 ## [1.0.0] - 2026-12-09
 
 ### Changed (rc.4: every full-app page rebuilt)
