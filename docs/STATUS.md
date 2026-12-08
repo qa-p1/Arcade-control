@@ -19,22 +19,25 @@ Read this first after a restart. Updated after every merged PR.
 
 Owner's machines (docs/LOCAL-PROMPTS.md A–E): not run yet. 1.0.0 stays on the test channel until they pass.
 
-## Budgets (CI-like: Xvfb + llvmpipe, 4 cores, demo profile; `scripts/budgets.py`)
+## Budgets
 
-| Budget | Target | Measured | |
-|---|---|---|---|
-| Cold show, apps popup | ≤ 150 ms | median 214–261 ms | misses: R1, see DECISIONS C1 |
-| Cold show, processes popup | ≤ 150 ms | median ~219–260 ms | misses: R1 |
-| Warm show (Keep ready, opt-in) | ≤ 100 ms | median 61–68 ms, p90 ~70 ms | pass |
-| Hidden Keep ready process | ≤ 45 MB PSS | ~42 MB | pass |
-| Window PSS, apps popup | ≤ 60 MB | 51.7 MB | pass |
-| Window PSS, processes popup | ≤ 70 MB | 52.8 MB | pass |
-| Window PSS, full app + Storage | ≤ 90 MB | 53.7 MB | pass |
-| Background idle (keeper) | PERF-1 8/12 MB | 4.6 / 6.4 MB | pass |
-| History sampler (opt-in) | ≤ 8 MB | 2.7 / 3.1 MB PSS/RSS | pass |
-| AppImage size | ≤ 25 MB | 10.3 MB | pass |
+GitHub runner (Xvfb + llvmpipe, 4 cores, demo profile, `scripts/budgets.py`), measured on the **published** rc.2 AppImage
+in Gates; the local column is this session's container on the same software renderer.
 
-Every CI run reprints these in the package job's summary. Gates reprints them for the published rc.
+| Budget | Target | Published rc.2 (Gates) | Local | |
+|---|---|---|---|---|
+| Cold show, apps popup | ≤ 150 ms | median 197 ms, p90 214 ms | 236 ms | misses: R1, DECISIONS C1 (Keep ready opt-in) |
+| Cold show, processes popup | ≤ 150 ms | median 177 ms, p90 180 ms | 222 ms | misses: R1, C1 |
+| Warm show (Keep ready, opt-in) | ≤ 100 ms | median 106 ms, p90 108 ms | 54–65 ms | misses on runners by 6 ms: C17 |
+| Hidden Keep ready process | ≤ 45 MB PSS | 3.1 MB | 41.0 MB | pass (runners reclaim the idle pages) |
+| Window PSS, apps popup | ≤ 60 MB | 40.4 MB | 50.5 MB | pass |
+| Window PSS, processes popup | ≤ 70 MB | 41.1 MB | 51.2 MB | pass |
+| Window PSS, full app + Storage | ≤ 90 MB | 42.6 MB | 52.5 MB | pass |
+| Background idle (keeper) | PERF-1 8/12 MB | | 4.6 / 6.4 MB | pass |
+| History sampler (opt-in) | ≤ 8 MB | | 2.7 / 3.1 MB PSS/RSS | pass |
+| AppImage size | ≤ 25 MB | 10.3 MB | | pass |
+
+Every CI run and every Gates run reprints these in the job summary, and a failed measurement now fails the step.
 
 ## Merged
 
@@ -47,20 +50,22 @@ Every CI run reprints these in the package job's summary. Gates reprints them fo
   the setup action's post step; conformance now runs on a copy. Control pins v1.3.1.
 - Arcade-tools #90 (db0fa1d): Link 1.3.0, Control in the tray (on demand), the system-updates dot.
 
+- Arcade-control #7 (705155e): budgets measure reliably and fail loudly. Tagged `v1.0.0-rc.2`; Gates on rc.2: the
+  upgrade from rc.1 passed on Linux and Windows (same path, settings, Activity and shortcuts kept), everything else
+  green except the e2e race fixed in the open PR.
 - Arcade-control #2 (cbaf769): Arcade Control 1.0. Tagged `v1.0.0-rc.1`, published on the test channel (prerelease);
   Gates on rc.1 green on all three OSes (published files, install/repair/uninstall, conformance, Hyprland e2e,
   Tier 2 smoke on mutter, kwin, sway and X11).
 
 ## Open PRs
 
-- Arcade-control: budgets.py hardened. On rc.1 its step failed ("timed out") behind `| tee` without pipefail, in CI
-  and in Gates, and still showed green. Windows are now matched by the instance's pid, process groups are reaped,
-  one unmeasured start comes first, and both steps set pipefail.
+- Arcade-control: the desktop e2e waited for one keeper bind and then asserted two (a race seen on rc.2's Gates);
+  DECISIONS C17 (warm show); this budget table.
 
 ## Next
 
-1. Merge the budgets fix, tag v1.0.0-rc.2 from it, run Gates with `previous` = v1.0.0-rc.1 (upgrade path) and read
-   the budgets from the published rc.2.
+1. Merge the e2e fix, tag v1.0.0-rc.3, run Gates with `previous` = v1.0.0-rc.2.
+2. The owner runs docs/LOCAL-PROMPTS.md A–E on his Linux PC, Windows PC and Mac, then runs Promote. Not before.
 
 ## Open / blocked
 
