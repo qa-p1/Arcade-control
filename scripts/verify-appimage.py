@@ -56,7 +56,7 @@ def main():
         assert installed.stat().st_mode & 0o777 == 0o755
         assert paths[-1].stat().st_mode & 0o777 == 0o600
         desktop = Path(integ["desktopEntry"]).read_text()
-        for line in ("StartupWMClass=dev.arcade.Control", "Categories=System;", "Keywords=uninstall;"):
+        for line in ("StartupWMClass=dev.arcade.Control", "Categories=System;", "Keywords=uninstall;", "X-Arcade-Lifetime=on-demand"):
             assert line in desktop, line
         timer = root / "config/systemd/user/arcade-control-updates.timer"
         assert timer.exists(), "the daily update check was not set up"

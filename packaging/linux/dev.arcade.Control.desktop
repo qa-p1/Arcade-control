@@ -7,6 +7,7 @@ Exec=arcade-control
 Icon=dev.arcade.Control
 Terminal=false
 Categories=System;PackageManager;Monitor;
+X-Arcade-Lifetime=on-demand
 Keywords=uninstall;install;update;task manager;processes;startup;services;disk;storage;cleanup;system;
 StartupNotify=false
 StartupWMClass=dev.arcade.Control

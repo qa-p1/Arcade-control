@@ -62,14 +62,15 @@ fn finish_desktop_metadata(receipt: &Receipt) -> io::Result<()> {
         if line.starts_with('[') {
             section = line;
         }
-        if section == "[Desktop Entry]" && ["Comment=", "Keywords=", "StartupWMClass=", "Categories="].iter().any(|k| line.starts_with(k)) {
+        if section == "[Desktop Entry]" && ["Comment=", "Keywords=", "StartupWMClass=", "Categories=", "X-Arcade-Lifetime="].iter().any(|k| line.starts_with(k))
+        {
             continue;
         }
         out.push_str(line);
         out.push('\n');
         if section == "[Desktop Entry]" && line == format!("Name={}", crate::NAME) {
             out += &format!(
-                "Comment=Apps, processes, startup, storage and logs in one place\nKeywords=uninstall;install;update;task manager;processes;startup;services;disk;storage;cleanup;system;\nCategories=System;PackageManager;Monitor;\nStartupWMClass={}\n",
+                "Comment=Apps, processes, startup, storage and logs in one place\nKeywords=uninstall;install;update;task manager;processes;startup;services;disk;storage;cleanup;system;\nCategories=System;PackageManager;Monitor;\nX-Arcade-Lifetime=on-demand\nStartupWMClass={}\n",
                 crate::DESKTOP_ID
             );
         }

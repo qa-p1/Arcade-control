@@ -27,7 +27,10 @@ fn status() -> ExitCode {
     let running = handoff::running();
     let s: control_core::cache::UpdatesFile = control_core::files::load(&arcade_control::dirs().updates()).into_inner();
     let ui = if running { handoff::send(&["--status".to_string()]).unwrap_or(serde_json::Value::Null) } else { serde_json::Value::Null };
-    println!("{}", serde_json::json!({"app": ID, "version": VERSION, "running": running, "onDemand": true, "updates": s.count, "ui": ui}));
+    println!(
+        "{}",
+        serde_json::json!({"app": ID, "version": VERSION, "running": running, "onDemand": true, "lifetime": "on-demand", "updates": s.count, "ui": ui})
+    );
     if running {
         ExitCode::SUCCESS
     } else {
