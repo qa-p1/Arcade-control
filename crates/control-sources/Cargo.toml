@@ -14,7 +14,7 @@ serde.workspace = true
 serde_json.workspace = true
 arcade-link.workspace = true
 plist = "1"
-quick-xml = "0.41"
+quick-xml = "0.42"
 flate2 = "1"
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"], optional = true }
 
