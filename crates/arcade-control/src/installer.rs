@@ -147,7 +147,7 @@ pub fn install_copy(environment: &Environment, runtime: &Runtime, channel: &str,
                 let _ = fs::remove_dir_all(&stage);
                 return Err(io::Error::other("Applications already has an Arcade Control that wasn't installed by it"));
             }
-            trash::delete(&target).map_err(|e| io::Error::other(e.to_string()))?;
+            crate::exec::trash_thread(|| trash::delete(&target)).map_err(|e| io::Error::other(e.to_string()))?;
         }
         fs::rename(&staged, &target)?;
         let _ = fs::remove_dir_all(&stage);
@@ -271,7 +271,7 @@ fn trash_folders(v: &[PathBuf]) -> io::Result<()> {
     if existing.is_empty() {
         return Ok(());
     }
-    trash::delete_all(existing).map_err(|e| io::Error::other(format!("Couldn't move Control's data to the Trash: {e}")))
+    crate::exec::trash_thread(|| trash::delete_all(existing)).map_err(|e| io::Error::other(format!("Couldn't move Control's data to the Trash: {e}")))
 }
 
 /// CLI-5 dispatcher. Prints JSON; returns the exit code.

@@ -250,7 +250,7 @@ fn unsafe_uid() -> u32 {
 pub fn remove_data() {
     let d = crate::dirs();
     let paths: Vec<&Path> = [&d.config, &d.cache, &d.data].into_iter().map(PathBuf::as_path).filter(|p| p.exists()).collect();
-    let _ = trash::delete_all(paths);
+    let _ = crate::exec::trash_thread(|| trash::delete_all(paths));
 }
 
 #[cfg(test)]
