@@ -116,7 +116,10 @@ fn snapshots(cx: &Arc<ScanCx>) {
         assert_eq!(prompts() - asked, 1, "the snapshots and the install share one password prompt");
     }
     let after = snapshots::list(cx);
-    assert_eq!(after.len(), before + 2, "a pre/post pair: {after:#?}");
+    if after.len() != before + 2 {
+        let o = cx.runner.run("snapper", &["-c", "root", "--jsonformat", "list"]).unwrap();
+        panic!("a pre/post pair, read {after:#?} from `snapper --jsonformat list` (exit {}):\n{}\nstderr: {}", o.code, o.stdout, o.stderr);
+    }
     let raw = command("snapper").args(["-c", "root", "list"]).output().unwrap();
     println!("{}", String::from_utf8_lossy(&raw.stdout));
     let rm = snap.scan(cx).unwrap().into_iter().find(|r| r.id == "hello-world").expect("hello-world installed");
