@@ -37,6 +37,10 @@ pub struct AppsView {
     pub search_errs: Vec<String>,
     detail_for: Option<(String, Instant)>,
     pub show_files: bool,
+    /// Updates the user unticked (by `update_key`).
+    pub skipped: std::collections::BTreeSet<String>,
+    /// This run's snapshot choice on the Updates page; None follows Settings.
+    pub snap_once: Option<bool>,
 }
 
 fn norm(s: &str) -> String {
@@ -204,18 +208,6 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
     }
     if take(ctx, true, false, Key::F) && matches!(c.pane, Pane::Details) {
         c.apps.show_files = !c.apps.show_files;
-    }
-}
-
-pub fn update_keys(c: &mut ControlUi, ctx: &egui::Context) {
-    if take(ctx, true, true, Key::U) {
-        let ups = c.store.updates.updates.clone();
-        c.review_update(ups);
-    }
-    if take(ctx, false, false, Key::Enter) || take(ctx, true, false, Key::U) {
-        if let Some(u) = c.store.updates.updates.get(c.sel).cloned() {
-            c.review_update(vec![u]);
-        }
     }
 }
 
@@ -809,7 +801,119 @@ pub fn log_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, id: u64) {
 }
 
 /// Updates page (SPEC §4.2): grouped by source, all ticked, one elevation per family.
+/// The key an update is ticked by.
+pub fn update_key(u: &Update) -> String {
+    format!("{}:{}", u.source.as_str(), u.id)
+}
+
+/// Updates that take effect only after a restart: kernels, firmware and
+/// microcode, GPU drivers, the init system and the C library.
+pub fn needs_restart(os: &str, id: &str) -> bool {
+    if os != "linux" {
+        return false;
+    }
+    let id = id.to_lowercase();
+    let kernel = id == "linux"
+        || (id.starts_with("linux-")
+            && !["linux-api-headers", "linux-tools", "linux-docs"].iter().any(|x| id.starts_with(x))
+            && !id.ends_with("-headers")
+            && !id.ends_with("-docs"));
+    kernel || id.starts_with("nvidia") || ["systemd", "glibc", "amd-ucode", "intel-ucode"].contains(&id.as_str())
+}
+
+/// Whether updating it asks for a password: Some(true) yes, Some(false) no,
+/// None when it depends on how the app was installed.
+pub fn asks_password(u: &Update) -> Option<bool> {
+    match u.source {
+        SourceId::Pacman | SourceId::Aur | SourceId::Snap | SourceId::Choco => Some(true),
+        SourceId::Flatpak => Some(u.extra.get("installation").map(String::as_str) == Some("system")),
+        SourceId::Winget | SourceId::Cask | SourceId::Registry => None,
+        _ => Some(false),
+    }
+}
+
+/// The ticked updates. pacman updates go together (no partial upgrades), so
+/// one unticked pacman row skips them all.
+pub fn ticked(ups: &[Update], skipped: &std::collections::BTreeSet<String>) -> Vec<Update> {
+    let pacman_off = ups.iter().any(|u| u.source == SourceId::Pacman && skipped.contains(&update_key(u)));
+    ups.iter().filter(|u| if u.source == SourceId::Pacman { !pacman_off } else { !skipped.contains(&update_key(u)) }).cloned().collect()
+}
+
+/// Ticks or unticks one update (all pacman updates together).
+pub fn toggle_tick(ups: &[Update], skipped: &mut std::collections::BTreeSet<String>, u: &Update) {
+    let on = ticked(ups, skipped).iter().any(|x| update_key(x) == update_key(u));
+    let keys: Vec<String> =
+        if u.source == SourceId::Pacman { ups.iter().filter(|x| x.source == SourceId::Pacman).map(update_key).collect() } else { vec![update_key(u)] };
+    for k in keys {
+        if on {
+            skipped.insert(k);
+        } else {
+            skipped.remove(&k);
+        }
+    }
+}
+
+/// Whether the snapshot card starts ticked for these updates.
+fn snapshot_default(c: &ControlUi, ups: &[Update]) -> bool {
+    use control_core::settings::SnapshotPolicy;
+    match c.store.settings.snapshots {
+        SnapshotPolicy::Never => false,
+        SnapshotPolicy::Always => true,
+        SnapshotPolicy::CoreOnly => ups.iter().any(|u| is_core(c, u)),
+    }
+}
+
+fn is_core(c: &ControlUi, u: &Update) -> bool {
+    needs_restart(c.store.cx.os, &u.id) || c.store.protected.packages.iter().any(|p| p.matches(&u.id))
+}
+
+/// Ctrl+Shift+U: review every ticked update, with this run's snapshot choice.
+pub fn review_ticked(c: &mut ControlUi) {
+    use control_core::settings::SnapshotPolicy;
+    let ups = ticked(&c.store.updates.updates, &c.apps.skipped);
+    if ups.is_empty() {
+        c.toast("Nothing is ticked. Space ticks the selected update.", Tone::Neutral);
+        return;
+    }
+    let tool = c.pages.snap_tool.value.clone().flatten();
+    let policy = match (tool, c.apps.snap_once) {
+        (Some(_), Some(true)) => Some(SnapshotPolicy::Always),
+        (Some(_), Some(false)) => Some(SnapshotPolicy::Never),
+        _ => None,
+    };
+    c.review_update_with(ups, policy);
+}
+
+pub fn update_keys(c: &mut ControlUi, ctx: &egui::Context) {
+    if take(ctx, true, true, Key::U) {
+        review_ticked(c);
+    }
+    if take(ctx, false, false, Key::Space) {
+        let ups = c.store.updates.updates.clone();
+        if let Some(u) = ordered(&ups, &c.query).get(c.sel) {
+            toggle_tick(&ups, &mut c.apps.skipped, u);
+        }
+    }
+    if take(ctx, true, false, Key::R) {
+        c.store.check_updates();
+    }
+    if take(ctx, false, false, Key::Enter) || take(ctx, true, false, Key::U) {
+        if let Some(u) = ordered(&c.store.updates.updates, &c.query).get(c.sel).cloned() {
+            c.review_update(vec![u]);
+        }
+    }
+}
+
+/// Updates in the order the page shows them (by source, then name), filtered by the search.
+pub fn ordered(ups: &[Update], q: &str) -> Vec<Update> {
+    let q = q.trim().to_lowercase();
+    let mut v: Vec<Update> = ups.iter().filter(|u| q.is_empty() || u.name.to_lowercase().contains(&q) || u.id.to_lowercase().contains(&q)).cloned().collect();
+    v.sort_by(|a, b| a.source.cmp(&b.source).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    v
+}
+
 pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    use super::page::{self, Btn, Card, Item, Lead};
     let p = kit.palette;
     if let Pane::Review(_) | Pane::Log(_) = c.pane {
         let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap().shrink2(Vec2::new(24.0, 16.0))));
@@ -820,77 +924,241 @@ pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         }
         return;
     }
-    let ups = c.store.updates.updates.clone();
-    ui.add_space(14.0);
-    ui.horizontal(|ui| {
-        ui.add_space(20.0);
-        ui.label(egui::RichText::new("Updates").font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)));
-        let when =
-            if c.store.updates.checked_at > 0 { format!("Checked {}", super::widgets::when(c.store.updates.checked_at)) } else { "Not checked yet".into() };
-        ui.label(egui::RichText::new(when).size(12.0).color(colour(p.muted)));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(20.0);
-            if kit.button_state(ui, "Update all", ButtonKind::Primary, !ups.is_empty(), false, false).clicked() {
-                c.review_update(ups.clone());
+    c.pages.snap_tool.ensure(c.store.cx.clone(), control_system::snapshots::tool);
+    let all = ordered(&c.store.updates.updates, "");
+    let shown: Vec<(usize, Update)> = ordered(&all, &c.query).into_iter().enumerate().collect();
+    let on = ticked(&all, &c.apps.skipped);
+    let checking = c.store.checking;
+    let checked = c.store.updates.checked_at;
+    let sources: std::collections::BTreeSet<SourceId> = all.iter().map(|u| u.source).collect();
+    let sub = if checking {
+        "Checking every source…".to_string()
+    } else if all.is_empty() {
+        if checked > 0 {
+            format!("Checked {}", widgets::when(checked))
+        } else {
+            "Not checked yet".into()
+        }
+    } else {
+        format!(
+            "{} update{} from {} source{} · checked {}",
+            all.len(),
+            if all.len() == 1 { "" } else { "s" },
+            sources.len(),
+            if sources.len() == 1 { "" } else { "s" },
+            if checked > 0 { widgets::when(checked).to_lowercase() } else { "never".into() }
+        )
+    };
+    let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
+    let os = c.store.cx.os;
+    page::scroll(ui, "updates", |ui| {
+        page::head(ui, kit, "Updates", &sub, |ui| {
+            let label = if on.len() == all.len() { "Update all".to_string() } else { format!("Update {} ticked", on.len()) };
+            if page::btn(ui, kit, &label, Btn::Primary, Some("⌃⇧U"), !on.is_empty() && !checking, false).clicked() {
+                act = Some(Box::new(review_ticked));
             }
-            if kit.button_state(ui, "Check now", ButtonKind::Default, true, false, false).clicked() {
-                c.store.check_updates();
-                c.toast("Checking for updates…", Tone::Neutral);
+            if page::btn(ui, kit, if checking { "Checking…" } else { "Check now" }, Btn::Default, Some("⌃R"), !checking, false).clicked() {
+                act = Some(Box::new(|c: &mut ControlUi| c.store.check_updates()));
             }
         });
-    });
-    ui.add_space(8.0);
-    for (s, e) in &c.store.updates.errors {
-        ui.horizontal(|ui| {
-            ui.add_space(20.0);
-            kit.notice(ui, &format!("{}: {e}", s.label()), Tone::Warn);
-        });
-    }
-    if ups.is_empty() {
-        kit.empty_state(ui, "check", "Everything is up to date", "Control checks once a day. Check now looks again.", |_| ());
-        return;
-    }
-    let mut by: BTreeMap<SourceId, Vec<(usize, Update)>> = BTreeMap::new();
-    for (i, u) in ups.into_iter().enumerate() {
-        by.entry(u.source).or_default().push((i, u));
-    }
-    let mut pick = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        for (s, list) in by {
-            ui.horizontal(|ui| {
-                ui.add_space(20.0);
-                let (d, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                ui.painter().circle_filled(d.center(), 3.5, widgets::source_colour(s));
-                widgets::caption(ui, kit, &format!("{} · {}", s.label(), list.len()));
-            });
-            for (i, u) in list {
-                let r = widgets::row(
+        for (s, e) in &c.store.updates.errors {
+            kit.notice(ui, &format!("Couldn't check {}: {e}", s.label()), Tone::Warn);
+        }
+        if all.is_empty() {
+            if !checking {
+                kit.empty_state(
                     ui,
-                    kit,
-                    &Row {
-                        title: &u.name,
-                        subtitle: &u.id,
-                        badge: None,
-                        chip: None,
-                        right: format!("{} → {}", u.from, u.to),
-                        right_prefix: None,
-                        running: false,
-                        selected: i == c.sel,
-                        marked: false,
-                        progress: None,
-                    },
-                    48.0,
+                    "check",
+                    "Everything is up to date",
+                    "Control checks once a day when that's on in Settings. Check now looks again.",
+                    |_| (),
                 );
-                if r.clicked() {
-                    c.sel = i;
+            } else {
+                for _ in 0..4 {
+                    kit.skeleton_row(ui);
                 }
-                if r.double_clicked() {
-                    pick = Some(u.clone());
-                }
+            }
+            return;
+        }
+        // This run's snapshot.
+        if let Some(Some(tool)) = c.pages.snap_tool.value.clone() {
+            let core: Vec<String> = on.iter().filter(|u| is_core(c, u)).map(|u| u.name.clone()).collect();
+            let ticked_snap = c.apps.snap_once.unwrap_or_else(|| snapshot_default(c, &on));
+            let title = match tool {
+                control_system::snapshots::Tool::RestorePoint => "Create a restore point first".to_string(),
+                control_system::snapshots::Tool::Tmutil => "Take a local Time Machine snapshot first".to_string(),
+                t => format!("Take a {} snapshot first", t.label()),
+            };
+            let why = if core.is_empty() {
+                "Nothing here touches the kernel or core packages, so it's off unless you tick it.".to_string()
+            } else {
+                format!(
+                    "On because {} {} core part of the system. Roll back from Activity if something breaks.",
+                    core.join(", "),
+                    if core.len() == 1 { "is a" } else { "are" }
+                )
+            };
+            let r = page::card(ui, kit, Card::Sunken, |ui| {
+                ui.horizontal(|ui| {
+                    let (b, r) = ui.allocate_exact_size(Vec2::new(24.0, 20.0), Sense::click());
+                    page::paint_tick(ui, kit, b.left_center() + Vec2::new(8.0, 0.0), ticked_snap, true);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        page::strong(ui, kit, &title);
+                        page::note(ui, kit, &why);
+                    });
+                    r
+                })
+                .inner
+            });
+            if r.clicked() {
+                act = Some(Box::new(move |c: &mut ControlUi| c.apps.snap_once = Some(!ticked_snap)));
             }
         }
+        let restart: Vec<String> = on.iter().filter(|u| needs_restart(os, &u.id)).map(|u| u.name.clone()).collect();
+        if !restart.is_empty() {
+            page::card(ui, kit, Card::Warn, |ui| {
+                page::strong(ui, kit, "Restart needed after this update");
+                page::note(ui, kit, &format!("{} takes effect after you restart. Control never restarts for you.", restart.join(", ")));
+            });
+        }
+        let mut groups: Vec<(SourceId, Vec<(usize, Update)>)> = Vec::new();
+        for (i, u) in shown {
+            match groups.last_mut() {
+                Some((s, l)) if *s == u.source => l.push((i, u)),
+                _ => groups.push((u.source, vec![(i, u)])),
+            }
+        }
+        for (s, list) in groups {
+            let pw: Vec<Option<bool>> = list.iter().map(|(_, u)| asks_password(u)).collect();
+            let how = if s == SourceId::Pacman {
+                "updated together, so the system is never half-upgraded · one password prompt".to_string()
+            } else if s == SourceId::Aur {
+                "built from source · you see each diff before it builds · one password prompt".to_string()
+            } else if pw.iter().all(|x| *x == Some(false)) {
+                "no password needed".to_string()
+            } else if pw.contains(&Some(true)) {
+                "one password prompt".to_string()
+            } else {
+                "may ask for permission".to_string()
+            };
+            let note = format!("{} · {how}", list.len());
+            page::group(ui, kit, Some((s.label(), &note)), |ui| {
+                let n = list.len();
+                for (k, (i, u)) in list.iter().enumerate() {
+                    let app = c.store.apps.iter().find(|a| a.records.iter().any(|r| r.source == u.source && r.id == u.id));
+                    let running = app.is_some_and(|a| c.procs.running(&a.key));
+                    let size = app.and_then(|a| a.size()).map(fsize);
+                    let mut sub = vec![(format!("{} → ", u.from), None), (u.to.clone(), Some(colour(kit.ink.accent)))];
+                    if !u.id.eq_ignore_ascii_case(&u.name) {
+                        sub.push((format!("  ·  {}", u.id), Some(colour(p.faint))));
+                    }
+                    let is_on = on.iter().any(|x| update_key(x) == update_key(u));
+                    let it = Item {
+                        tick: Some((is_on, true)),
+                        lead: Lead::Tile(&u.name),
+                        badge: needs_restart(os, &u.id).then_some(("Restart", Tone::Warn)),
+                        sub,
+                        right: size,
+                        right_sub: running.then(|| ("Running · reopen it after".to_string(), colour(kit.ink.warn))),
+                        selected: *i == c.sel,
+                        last: k + 1 == n,
+                        ..Item::new(&u.name)
+                    };
+                    let aur = u.source == SourceId::Aur;
+                    let out = page::item(ui, kit, &it, if aur { 96.0 } else { 0.0 }, |ui| {
+                        if page::btn(ui, kit, "Review diff", Btn::Default, None, true, true).clicked() {
+                            let u = u.clone();
+                            act = Some(Box::new(move |c: &mut ControlUi| c.review_update(vec![u])));
+                        }
+                    });
+                    if out.tick.is_some_and(|t| t.clicked()) {
+                        let (u, i) = (u.clone(), *i);
+                        act = Some(Box::new(move |c: &mut ControlUi| {
+                            let all = c.store.updates.updates.clone();
+                            toggle_tick(&all, &mut c.apps.skipped, &u);
+                            c.sel = i;
+                        }));
+                    } else if out.row.double_clicked() {
+                        let u = u.clone();
+                        act = Some(Box::new(move |c: &mut ControlUi| c.review_update(vec![u])));
+                    } else if out.row.clicked() {
+                        let i = *i;
+                        act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
+                    }
+                    if *i == c.sel {
+                        out.row.scroll_to_me(None);
+                    }
+                }
+            });
+        }
+        let foot = match os {
+            "windows" => "Apps only: Windows itself and drivers update through Windows Update.",
+            "macos" => "Apps only: macOS itself updates through Software Update.",
+            _ => "Space ticks or unticks · Enter reviews the selected update alone · nothing installs before you confirm the review.",
+        };
+        ui.label(egui::RichText::new(foot).size(12.0).color(colour(p.faint)));
     });
-    if let Some(u) = pick {
-        c.review_update(vec![u]);
+    if let Some(f) = act {
+        f(c);
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    fn up(s: SourceId, id: &str) -> Update {
+        Update { source: s, id: id.into(), name: id.into(), from: "1".into(), to: "2".into(), extra: Default::default() }
+    }
+
+    #[test]
+    fn restart_needed_for_kernels_and_drivers_only() {
+        for id in ["linux", "linux-zen", "linux-cachyos", "linux-firmware", "nvidia-open-dkms", "systemd", "glibc", "amd-ucode"] {
+            assert!(needs_restart("linux", id), "{id}");
+        }
+        for id in ["linux-api-headers", "linux-headers", "linux-zen-headers", "firefox", "mesa"] {
+            assert!(!needs_restart("linux", id), "{id}");
+        }
+        assert!(!needs_restart("windows", "linux"));
+    }
+
+    #[test]
+    fn pacman_updates_tick_together() {
+        let ups = vec![
+            up(SourceId::Pacman, "linux"),
+            up(SourceId::Pacman, "firefox"),
+            up(SourceId::Flatpak, "com.discordapp.Discord"),
+            up(SourceId::Aur, "zen-browser-bin"),
+        ];
+        let mut skipped = std::collections::BTreeSet::new();
+        assert_eq!(ticked(&ups, &skipped).len(), 4);
+        // Unticking one pacman update unticks all of them: no partial upgrades.
+        toggle_tick(&ups, &mut skipped, &ups[1]);
+        let on: Vec<String> = ticked(&ups, &skipped).iter().map(|u| u.id.clone()).collect();
+        assert_eq!(on, ["com.discordapp.Discord", "zen-browser-bin"]);
+        toggle_tick(&ups, &mut skipped, &ups[0]);
+        assert_eq!(ticked(&ups, &skipped).len(), 4);
+        // Others go one by one.
+        toggle_tick(&ups, &mut skipped, &ups[2]);
+        assert_eq!(ticked(&ups, &skipped).len(), 3);
+    }
+
+    #[test]
+    fn password_note_by_source() {
+        let mut f = up(SourceId::Flatpak, "x");
+        assert_eq!(asks_password(&f), Some(false));
+        f.extra.insert("installation".into(), "system".into());
+        assert_eq!(asks_password(&f), Some(true));
+        assert_eq!(asks_password(&up(SourceId::Pacman, "x")), Some(true));
+        assert_eq!(asks_password(&up(SourceId::Cargo, "x")), Some(false));
+    }
+
+    #[test]
+    fn order_and_filter() {
+        let ups = vec![up(SourceId::Flatpak, "b"), up(SourceId::Pacman, "z"), up(SourceId::Pacman, "a")];
+        let ids: Vec<String> = ordered(&ups, "").iter().map(|u| u.id.clone()).collect();
+        assert_eq!(ids, ["a", "z", "b"]);
+        assert_eq!(ordered(&ups, "Z").len(), 1);
     }
 }

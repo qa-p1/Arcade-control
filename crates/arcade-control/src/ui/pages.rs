@@ -93,6 +93,11 @@ pub struct PagesView {
     pub storage: StorageView,
     pub entries: Vec<Entry>,
     pub settings: SettingsView,
+    pub snap_tool: Loader<Option<control_system::snapshots::Tool>>,
+    pub discover: super::discover::DiscoverView,
+    pub svc_filter: SvcFilter,
+    /// Rows on the Startup page after filtering (set each frame).
+    pub startup_len: usize,
 }
 
 #[derive(Default)]
@@ -248,6 +253,8 @@ impl PagesView {
         self.logs.poll();
         self.cleanup.poll();
         self.info.poll();
+        self.snap_tool.poll();
+        self.discover.catalog.poll();
         self.storage.poll();
         let _ = store;
     }
@@ -269,7 +276,7 @@ impl PagesView {
 
     pub fn len(&self, p: Page) -> usize {
         match p {
-            Page::Startup => self.startup.value.as_ref().map(|(a, b)| a.len() + b.len()).unwrap_or(0),
+            Page::Startup => self.startup_len,
             Page::Storage => self.storage.here().map(|n| n.children.len()).unwrap_or(0),
             Page::Cleanup => self.cleanup.value.as_ref().map(Vec::len).unwrap_or(0),
             Page::Logs => self.logs.value.as_ref().and_then(|r| r.as_ref().ok()).map(Vec::len).unwrap_or(0),
@@ -355,7 +362,7 @@ fn cleanup_load(store: &Store) -> impl FnOnce(&ScanCx) -> Vec<Finding> + Send + 
 
 pub fn hints(p: Page) -> Vec<(&'static str, &'static str)> {
     match p {
-        Page::Startup => vec![("Space", "On/off"), ("↵", "Start/stop")],
+        Page::Startup => vec![("Space", "On/off"), ("↵", "Start/stop"), ("^R", "Reload")],
         Page::Storage => vec![("↵", "Open"), ("⌫", "Up"), ("⌦", "Trash")],
         Page::Cleanup => vec![("↵", "Review")],
         Page::Logs => vec![("^A", "All levels"), ("^C", "Copy")],
@@ -368,7 +375,14 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
     let sel = c.sel;
     match c.page {
         Page::Startup => {
-            let Some((items, svcs)) = c.pages.startup.value.clone() else { return };
+            if take(ctx, true, false, Key::R) {
+                reload_startup(c);
+                return;
+            }
+            if c.pages.startup.value.is_none() {
+                return;
+            }
+            let (items, svcs) = startup_rows(c);
             if take(ctx, false, false, Key::Space) {
                 if let Some(i) = items.get(sel) {
                     toggle_item(c, i);
@@ -523,7 +537,7 @@ pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         }
         return;
     }
-    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap().shrink2(Vec2::new(20.0, 12.0))));
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap()));
     let ui = &mut inner;
     match c.page {
         Page::Startup => startup(c, ui, kit),
@@ -546,123 +560,267 @@ fn title(ui: &mut Ui, kit: &Kit, t: &str, sub: &str) {
     ui.add_space(8.0);
 }
 
+/// Startup rows after the search and the service filter, in display order.
+pub fn startup_rows(c: &ControlUi) -> (Vec<Item>, Vec<Service>) {
+    let Some((items, svcs)) = &c.pages.startup.value else { return (Vec::new(), Vec::new()) };
+    let q = c.query.trim().to_lowercase();
+    let hit = |a: &str, b: &str, d: &str| q.is_empty() || a.to_lowercase().contains(&q) || b.to_lowercase().contains(&q) || d.to_lowercase().contains(&q);
+    let items: Vec<Item> = items.iter().filter(|i| hit(&i.name, &i.command, &i.source)).cloned().collect();
+    let mut svcs: Vec<Service> = svcs
+        .iter()
+        .filter(|s| hit(&s.name, &s.id, &s.description))
+        .filter(|s| match c.pages.svc_filter {
+            SvcFilter::All => true,
+            SvcFilter::Running => s.running,
+            SvcFilter::Failed => s.failed,
+            SvcFilter::AtBoot => s.enabled == Some(true),
+        })
+        .cloned()
+        .collect();
+    svcs.sort_by(|a, b| {
+        b.failed.cmp(&a.failed).then(a.scope.cmp(&b.scope).reverse()).then_with(|| svc_title(a).to_lowercase().cmp(&svc_title(b).to_lowercase()))
+    });
+    (items, svcs)
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum SvcFilter {
+    #[default]
+    All,
+    Running,
+    Failed,
+    AtBoot,
+}
+
+fn svc_title(s: &Service) -> &str {
+    if s.description.is_empty() {
+        &s.name
+    } else {
+        &s.description
+    }
+}
+
 fn startup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    use super::page::{self, Btn, Item as PItem, Lead};
+    let p = kit.palette;
     if c.pages.startup.value.is_none() {
         c.pages.startup.ensure(c.store.cx.clone(), startup_load(&c.store));
-        title(ui, kit, "Startup and services", "Reading…");
-        for _ in 0..5 {
-            kit.skeleton_row(ui);
-        }
-        return;
     }
-    let (items, svcs) = c.pages.startup.value.clone().unwrap_or_default();
-    let q = c.query.to_lowercase();
-    let on = items.iter().filter(|i| i.enabled).count();
-    title(ui, kit, "Startup and services", &format!("{on} of {} start at login", items.len()));
-    let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        widgets::caption(ui, kit, "Starts at login");
-        for (i, it) in items.iter().enumerate() {
-            if !q.is_empty() && !it.name.to_lowercase().contains(&q) && !it.command.to_lowercase().contains(&q) {
-                continue;
-            }
-            let selected = i == c.sel;
-            ui.horizontal(|ui| {
-                let r = widgets::row(
-                    ui,
-                    kit,
-                    &Row {
-                        title: &it.name,
-                        subtitle: &it.command,
-                        badge: it.locked.as_ref().map(|_| ("Read only", Tone::Neutral)),
-                        chip: Some((colour(kit.palette.faint), &it.source)),
-                        right: if it.enabled { "On".into() } else { "Off".into() },
-                        right_prefix: None,
-                        running: false,
-                        selected,
-                        marked: false,
-                        progress: None,
-                    },
-                    48.0,
-                );
-                if r.clicked() {
-                    let it = it.clone();
-                    act = Some(Box::new(move |c: &mut ControlUi| toggle_item(c, &it)));
-                }
-                if let Some(w) = &it.locked {
-                    r.on_hover_text(w);
-                }
-            });
+    let loading = c.pages.startup.value.is_none();
+    let (all_items, all_svcs) = c.pages.startup.value.clone().unwrap_or_default();
+    let (items, svcs) = startup_rows(c);
+    c.pages.startup_len = items.len() + svcs.len();
+    let on = all_items.iter().filter(|i| i.enabled).count();
+    let running = all_svcs.iter().filter(|s| s.running).count();
+    let failed = all_svcs.iter().filter(|s| s.failed).count();
+    let sub = if loading {
+        "Reading what starts with your computer…".to_string()
+    } else {
+        let mut t = format!("{on} of {} start when you log in · {running} services running", all_items.len());
+        if failed > 0 {
+            t.push_str(&format!(" · {failed} failed"));
         }
-        ui.add_space(10.0);
-        widgets::caption(ui, kit, "Services");
-        for (k, s) in svcs.iter().enumerate() {
-            if !q.is_empty() && !s.name.to_lowercase().contains(&q) && !s.description.to_lowercase().contains(&q) {
-                continue;
+        t
+    };
+    let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
+    let sel = c.sel;
+    page::scroll(ui, "startup", |ui| {
+        page::head(ui, kit, "Startup and services", &sub, |ui| {
+            if page::btn(ui, kit, "Reload", Btn::Default, Some("⌃R"), !c.pages.startup.loading(), false).clicked() {
+                act = Some(Box::new(reload_startup));
             }
-            let i = items.len() + k;
-            let state = match (s.failed, s.running) {
-                (true, _) => "Failed",
-                (_, true) => "Running",
-                _ => "Stopped",
-            };
-            let boot = match s.enabled {
-                Some(true) => " · at start",
-                Some(false) => "",
-                None => " · static",
-            };
-            let r = widgets::row(
-                ui,
-                kit,
-                &Row {
-                    title: &s.name,
-                    subtitle: &s.description,
-                    badge: if s.locked {
-                        Some(("Locked", Tone::Neutral))
-                    } else if s.failed {
-                        Some(("Failed", Tone::Danger))
-                    } else {
-                        None
-                    },
-                    chip: Some((
-                        colour(if s.scope == "user" { kit.palette.accent } else { kit.palette.faint }),
-                        if s.scope == "user" { "User" } else { "System" },
-                    )),
-                    right: format!("{state}{boot}"),
-                    right_prefix: None,
-                    running: s.running,
-                    selected: i == c.sel,
-                    marked: false,
-                    progress: None,
-                },
-                48.0,
-            );
-            if r.clicked() {
-                let idx = i;
-                act = Some(Box::new(move |c: &mut ControlUi| c.sel = idx));
+        });
+        if loading {
+            for _ in 0..6 {
+                kit.skeleton_row(ui);
             }
-            if i == c.sel && !s.locked {
+            return;
+        }
+        let note = format!("{on} on · switching one off never deletes anything");
+        page::group(ui, kit, Some(("Starts when you log in", &note)), |ui| {
+            if items.is_empty() {
+                ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    ui.add_space(54.0);
-                    for v in [Verb::Start, Verb::Stop, Verb::Restart, Verb::Enable, Verb::Disable] {
-                        let show = match v {
-                            Verb::Start => !s.running,
-                            Verb::Stop | Verb::Restart => s.running,
-                            Verb::Enable => s.enabled == Some(false),
-                            Verb::Disable => s.enabled == Some(true),
-                        };
-                        if show && kit.button_state(ui, verb_label(v), ButtonKind::Default, true, false, true).clicked() {
-                            let s = s.clone();
-                            act = Some(Box::new(move |c: &mut ControlUi| service(c, &s, v)));
+                    ui.add_space(14.0);
+                    page::note(ui, kit, if c.query.is_empty() { "Nothing starts when you log in." } else { "Nothing here matches the search." });
+                });
+                ui.add_space(12.0);
+            }
+            let n = items.len();
+            for (i, it) in items.iter().enumerate() {
+                let row = PItem {
+                    lead: Lead::Tile(&it.name),
+                    sub: vec![(format!("{} · ", it.source), None), (it.command.clone(), Some(colour(p.faint)))],
+                    selected: i == sel,
+                    last: i + 1 == n,
+                    ..PItem::new(&it.name)
+                };
+                let locked = it.locked.clone();
+                let out = page::item(ui, kit, &row, if locked.is_some() { 120.0 } else { 40.0 }, |ui| match &locked {
+                    Some(why) => {
+                        page::pill(ui, kit, "Read-only", Tone::Neutral).on_hover_text(why);
+                    }
+                    None => {
+                        let r = page::switch(ui, kit, it.enabled, true).on_hover_text(if it.enabled { "On: starts when you log in" } else { "Off" });
+                        if r.clicked() {
+                            let it = it.clone();
+                            act = Some(Box::new(move |c: &mut ControlUi| toggle_item(c, &it)));
                         }
                     }
                 });
+                if out.row.clicked() && act.is_none() {
+                    act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
+                }
+                if i == sel {
+                    out.row.scroll_to_me(None);
+                }
             }
-        }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+            let svc_n = |f: SvcFilter| {
+                all_svcs
+                    .iter()
+                    .filter(|s| match f {
+                        SvcFilter::All => true,
+                        SvcFilter::Running => s.running,
+                        SvcFilter::Failed => s.failed,
+                        SvcFilter::AtBoot => s.enabled == Some(true),
+                    })
+                    .count()
+            };
+            for (f, label) in
+                [(SvcFilter::All, "All services"), (SvcFilter::Running, "Running"), (SvcFilter::AtBoot, "Start at boot"), (SvcFilter::Failed, "Failed")]
+            {
+                let n = svc_n(f);
+                if f == SvcFilter::Failed && n == 0 {
+                    continue;
+                }
+                if page::chip(ui, kit, &format!("{label} · {n}"), c.pages.svc_filter == f).clicked() {
+                    act = Some(Box::new(move |c: &mut ControlUi| {
+                        c.pages.svc_filter = f;
+                        c.sel = 0;
+                    }));
+                }
+            }
+        });
+        let note = if cfg!(windows) {
+            "System services ask Windows for permission · ones Windows needs are locked"
+        } else {
+            "System services ask for your password · ones the desktop needs are locked"
+        };
+        page::group(ui, kit, Some(("Services", note)), |ui| {
+            // Column labels over the trailing controls.
+            let (hr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+            let cols = svc_cols(hr.right() - 14.0);
+            for (x, t) in cols.iter().zip(["Scope", "Status", "At boot", ""]) {
+                widgets::text(ui, egui::pos2((x.0 + x.1) / 2.0, hr.center().y), egui::Align2::CENTER_CENTER, t, 11.5, 500, colour(p.faint));
+            }
+            widgets::text(ui, egui::pos2(hr.left() + 14.0, hr.center().y), egui::Align2::LEFT_CENTER, "Service", 11.5, 500, colour(p.faint));
+            ui.painter().hline(hr.x_range(), hr.bottom() - 0.5, egui::Stroke::new(1.0, colour(p.line)));
+            if svcs.is_empty() {
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    page::note(ui, kit, "No services match.");
+                });
+                ui.add_space(12.0);
+            }
+            let n = svcs.len();
+            let base = items.len();
+            for (k, s) in svcs.iter().enumerate() {
+                let i = base + k;
+                let dot = if s.failed {
+                    colour(kit.ink.danger)
+                } else if s.running {
+                    colour(kit.ink.ok)
+                } else {
+                    colour(p.line_strong)
+                };
+                let row = PItem {
+                    lead: Lead::Dot(dot),
+                    sub: vec![(s.id.clone(), Some(colour(p.faint)))],
+                    mono_sub: true,
+                    selected: i == sel,
+                    last: k + 1 == n,
+                    height: 48.0,
+                    ..PItem::new(svc_title(s))
+                };
+                let out = page::item(ui, kit, &row, SVC_SCOPE + SVC_STATUS + SVC_BOOT + SVC_ACTIONS + 24.0, |ui| {
+                    let area = ui.max_rect();
+                    let [scope, status, boot, actions] = svc_cols(area.right());
+                    let cell = |ui: &mut Ui, x: (f32, f32), layout: egui::Layout| {
+                        let r = egui::Rect::from_x_y_ranges(x.0..=x.1, area.y_range());
+                        ui.new_child(egui::UiBuilder::new().max_rect(r).layout(layout))
+                    };
+                    let centred = egui::Layout::left_to_right(egui::Align::Center).with_main_align(egui::Align::Center).with_main_justify(true);
+                    let mut a = cell(ui, actions, egui::Layout::right_to_left(egui::Align::Center));
+                    a.spacing_mut().item_spacing.x = 6.0;
+                    if s.locked {
+                        page::pill(&mut a, kit, "Locked", Tone::Neutral).on_hover_text("The desktop needs it, so Control won't change it.");
+                    } else {
+                        let verbs: &[Verb] = if s.running { &[Verb::Restart, Verb::Stop] } else { &[Verb::Start] };
+                        for v in verbs {
+                            if page::btn(&mut a, kit, verb_label(*v), Btn::Default, None, true, true).clicked() {
+                                let (s, v) = (s.clone(), *v);
+                                act = Some(Box::new(move |c: &mut ControlUi| service(c, &s, v)));
+                            }
+                        }
+                    }
+                    let mut b = cell(ui, boot, centred);
+                    match s.enabled {
+                        Some(on) => {
+                            let r = page::switch(&mut b, kit, on, !s.locked).on_hover_text(if on { "Starts at boot" } else { "Doesn't start at boot" });
+                            if r.clicked() {
+                                let s = s.clone();
+                                act = Some(Box::new(move |c: &mut ControlUi| service(c, &s, if on { Verb::Disable } else { Verb::Enable })));
+                            }
+                        }
+                        None => {
+                            b.label(egui::RichText::new("Static").size(12.0).color(colour(p.faint))).on_hover_text("Started by something else when needed");
+                        }
+                    }
+                    let mut st = cell(ui, status, centred);
+                    let (t, tone) = match (s.failed, s.running) {
+                        (true, _) => ("Failed", Tone::Danger),
+                        (_, true) => ("Running", Tone::Ok),
+                        _ => ("Stopped", Tone::Neutral),
+                    };
+                    page::pill(&mut st, kit, t, tone);
+                    let mut sc = cell(ui, scope, centred);
+                    sc.label(egui::RichText::new(if s.scope == "user" { "Your account" } else { "System" }).size(12.0).color(colour(p.muted)));
+                });
+                if out.row.clicked() && act.is_none() {
+                    act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
+                }
+                if i == sel {
+                    out.row.scroll_to_me(None);
+                }
+            }
+        });
     });
     if let Some(f) = act {
         f(c);
     }
+}
+
+/// The x ranges of the Scope, Status, At boot and actions columns, ending at `right`.
+fn svc_cols(right: f32) -> [(f32, f32); 4] {
+    let a = (right - SVC_ACTIONS, right);
+    let b = (a.0 - 8.0 - SVC_BOOT, a.0 - 8.0);
+    let c = (b.0 - 8.0 - SVC_STATUS, b.0 - 8.0);
+    let d = (c.0 - 8.0 - SVC_SCOPE, c.0 - 8.0);
+    [d, c, b, a]
+}
+
+const SVC_SCOPE: f32 = 96.0;
+const SVC_STATUS: f32 = 80.0;
+const SVC_BOOT: f32 = 60.0;
+const SVC_ACTIONS: f32 = 150.0;
+
+fn reload_startup(c: &mut ControlUi) {
+    c.pages.startup.value = None;
+    c.pages.startup.start(c.store.cx.clone(), startup_load(&c.store));
 }
 
 fn verb_label(v: Verb) -> &'static str {

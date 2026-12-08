@@ -58,7 +58,7 @@ pub struct ProcsView {
     pub totals: VecDeque<Point>,
     pub first_sample: Option<Duration>,
     started: Option<Instant>,
-    query: String,
+    pub(crate) query: String,
     /// The history sampler's last hour, applied to the graphs with the first sample.
     prefill: Option<control_monitor::history::Ring>,
 }

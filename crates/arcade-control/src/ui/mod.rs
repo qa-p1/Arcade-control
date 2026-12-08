@@ -2,6 +2,8 @@
 //! (§3), the Escape ladder (UI-2), the jobs strip and toasts.
 
 pub mod apps;
+pub mod discover;
+pub mod page;
 pub mod pages;
 pub mod procs;
 pub mod widgets;
@@ -354,12 +356,17 @@ impl ControlUi {
     }
 
     pub fn review_update(&mut self, ups: Vec<Update>) {
+        self.review_update_with(ups, None);
+    }
+
+    /// An update review with a snapshot choice for this run only.
+    pub fn review_update_with(&mut self, ups: Vec<Update>, policy: Option<control_core::settings::SnapshotPolicy>) {
         if ups.is_empty() {
             return;
         }
         let tag = format!("update-{}", crate::now_ms());
         let title = if ups.len() == 1 { format!("Update {}?", ups[0].name) } else { format!("Update {} apps?", ups.len()) };
-        self.store.plan_update(&tag, ups.clone());
+        self.store.plan_update(&tag, ups.clone(), policy);
         self.pane = Pane::Review(Box::new(ReviewState { tag, title, kind: ReviewKind::Update(ups), plan: None, data: false, typed: String::new() }));
     }
 
@@ -594,6 +601,10 @@ impl ControlUi {
             ctx.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Text(_))));
             return;
         }
+        if self.page == Page::Discover {
+            discover::keys(self, ctx);
+            return;
+        }
         let n = self.list_len();
         let page_rows = 8;
         let before = self.sel;
@@ -623,7 +634,7 @@ impl ControlUi {
         let up = self.sel < before;
         self.skip_captions(up);
         match self.page {
-            Page::Installed | Page::Discover => apps::keys(self, ctx),
+            Page::Installed => apps::keys(self, ctx),
             Page::Updates => apps::update_keys(self, ctx),
             Page::Processes => procs::keys(self, ctx),
             _ => pages::keys(self, ctx),
@@ -677,8 +688,9 @@ impl ControlUi {
 
     fn list_len(&self) -> usize {
         match self.page {
-            Page::Installed | Page::Discover => self.apps.items.len(),
-            Page::Updates => self.store.updates.updates.len(),
+            Page::Installed => self.apps.items.len(),
+            Page::Discover => discover::cards(self).len(),
+            Page::Updates => apps::ordered(&self.store.updates.updates, &self.query).len(),
             Page::Processes => self.procs.rows.len(),
             _ => self.pages.len(self.page),
         }
@@ -771,8 +783,10 @@ impl ControlUi {
                 self.sel = self.apps.items.len().saturating_sub(1);
             }
         }
+        // Kept current on every page: running dots in Apps and Updates use it.
+        let pq = if visible_procs { self.query.clone() } else { self.procs.query.clone() };
+        self.procs.refresh(&self.store, &pq);
         if visible_procs {
-            self.procs.refresh(&self.store, &self.query);
             if self.sel >= self.procs.rows.len() {
                 self.sel = self.procs.rows.len().saturating_sub(1);
             }
@@ -848,7 +862,8 @@ impl ControlUi {
 
     fn body(&mut self, ui: &mut egui::Ui, kit: &Kit) {
         match self.page {
-            Page::Installed | Page::Discover => apps::body(self, ui, kit),
+            Page::Installed => apps::body(self, ui, kit),
+            Page::Discover => discover::body(self, ui, kit),
             Page::Updates => apps::updates(self, ui, kit),
             Page::Processes => procs::body(self, ui, kit),
             _ => pages::body(self, ui, kit),
@@ -927,14 +942,15 @@ impl ControlUi {
         }
         let full = if self.shape == Shape::Full { "Popup" } else { "Full app" };
         let mut h: Vec<(&str, &str)> = match self.page {
-            Page::Installed | Page::Discover => {
+            Page::Discover => vec![("←→↑↓", "Move"), ("↵", "Install"), ("Alt ←→", "Source"), ("⇥", "Category")],
+            Page::Installed => {
                 if self.apps.selected_available(self.sel).is_some() {
                     vec![("↵", "Install"), ("←→", "Source")]
                 } else {
                     vec![("↵", "Details"), ("⌦", "Uninstall"), ("⇥", "Mark"), ("^U", "Update"), ("^O", "Open")]
                 }
             }
-            Page::Updates => vec![("↵", "Update"), ("^⇧U", "Update all")],
+            Page::Updates => vec![("Space", "Tick"), ("↵", "Review one"), ("^⇧U", "Update ticked"), ("^R", "Check")],
             Page::Processes => vec![("→←", "Expand"), ("⌦", "Quit"), ("⇧⌦", "Force quit"), ("^I", "App info"), ("^S", "Sort")],
             p => pages::hints(p),
         };

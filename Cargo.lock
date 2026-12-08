@@ -716,7 +716,9 @@ version = "1.0.0"
 dependencies = [
  "arcade-link",
  "control-core",
+ "flate2",
  "plist",
+ "quick-xml 0.41.0",
  "serde",
  "serde_json",
  "ureq",

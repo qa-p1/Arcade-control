@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="0.8" origin="flatpak">
+  <component type="desktop">
+    <id>org.mozilla.firefox</id>
+    <name>Firefox</name>
+    <summary>Fast, Private &amp; Safe Web Browser</summary>
+    <developer_name>Mozilla</developer_name>
+    <icon height="64" type="cached" width="64">org.mozilla.firefox.png</icon>
+    <icon height="128" type="cached" width="128">org.mozilla.firefox.png</icon>
+    <categories>
+      <category>Network</category>
+      <category>WebBrowser</category>
+    </categories>
+    <kudos>
+      <kudo>HiDpiIcon</kudo>
+      <kudo>HighContrast</kudo>
+    </kudos>
+    <mimetypes>
+      <mimetype>application/json</mimetype>
+      <mimetype>application/pdf</mimetype>
+      <mimetype>application/rdf+xml</mimetype>
+      <mimetype>application/rss+xml</mimetype>
+      <mimetype>application/x-xpinstall</mimetype>
+      <mimetype>application/xhtml+xml</mimetype>
+      <mimetype>application/xml</mimetype>
+      <mimetype>audio/flac</mimetype>
+      <mimetype>audio/ogg</mimetype>
+      <mimetype>audio/webm</mimetype>
+      <mimetype>image/avif</mimetype>
+      <mimetype>image/gif</mimetype>
+      <mimetype>image/jpeg</mimetype>
+      <mimetype>image/png</mimetype>
+      <mimetype>image/svg+xml</mimetype>
+      <mimetype>image/webp</mimetype>
+      <mimetype>text/html</mimetype>
+      <mimetype>text/xml</mimetype>
+      <mimetype>video/ogg</mimetype>
+      <mimetype>video/webm</mimetype>
+      <mimetype>x-scheme-handler/chrome</mimetype>
+      <mimetype>x-scheme-handler/http</mimetype>
+      <mimetype>x-scheme-handler/https</mimetype>
+      <mimetype>x-scheme-handler/mailto</mimetype>
+    </mimetypes>
+    <project_license>MPL-2.0</project_license>
+    <url type="bugtracker">https://bugzilla.mozilla.org/</url>
+    <url type="donation">https://donate.mozilla.org/</url>
+    <url type="help">https://support.mozilla.org/</url>
+    <url type="homepage">https://www.mozilla.org/firefox/</url>
+    <url type="translate">https://wiki.mozilla.org/L10n:Starting_a_localization</url>
+    <content_rating type="oars-1.1"/>
+    <launchable type="desktop-id">org.mozilla.firefox.desktop</launchable>
+    <custom><value key="flathub::manifest">https://hg.mozilla.org/mozilla-central/file/tip/browser/installer/linux/app/flatpak</value>
+  <value key="flathub::verification::verified">true</value>
+  <value key="flathub::verification::timestamp">1675948428</value>
+  <value key="flathub::verification::method">manual</value>
+  <value key="flathub::verification::login_is_organization">false</value>
+  <value key="flathub::build::build_log_url">https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/JVkxdbEHQiS21PplL5jjiQ/artifacts/public%2Flogs%2Flive_backing.log</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/25.08" sdk="org.freedesktop.Sdk/x86_64/25.08">app/org.mozilla.firefox/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>org.gimp.GIMP</id>
+    <name>GNU Image Manipulation Program</name>
+    <summary>High-end image creation and manipulation</summary>
+    <project_license>GPL-3.0+ AND LGPL-3.0+</project_license>
+    <developer>
+      <name>The GIMP team</name>
+      </developer>
+    <launchable type="desktop-id">org.gimp.GIMP.desktop</launchable>
+    <icon height="48" type="cached" width="48">org.gimp.GIMP.png</icon>
+    <icon height="64" type="cached" width="64">org.gimp.GIMP.png</icon>
+    <icon height="64" scale="2" type="cached" width="64">org.gimp.GIMP.png</icon>
+    <icon height="128" type="remote" width="128">https://dl.flathub.org/media/org/gimp/GIMP/800933a572869e1c8daee367dc2287cb/icons/128x128/org.gimp.GIMP.png</icon>
+    <icon height="128" type="cached" width="128">org.gimp.GIMP.png</icon>
+    <icon height="128" scale="2" type="remote" width="128">https://dl.flathub.org/media/org/gimp/GIMP/800933a572869e1c8daee367dc2287cb/icons/128x128@2/org.gimp.GIMP.png</icon>
+    <icon height="128" scale="2" type="cached" width="128">org.gimp.GIMP.png</icon>
+    <icon type="stock">org.gimp.GIMP</icon>
+    <url type="homepage">https://www.gimp.org/</url>
+    <url type="bugtracker">https://www.gimp.org/bugs/</url>
+    <url type="help">https://www.gimp.org/docs/</url>
+    <url type="donation">https://www.gimp.org/donating/</url>
+    <url type="vcs-browser">https://gitlab.gnome.org/GNOME/gimp/</url>
+    <url type="contribute">https://www.gimp.org/develop/</url>
+    <categories>
+      <category>Graphics</category>
+      <category>2DGraphics</category>
+      <category>RasterGraphics</category>
+    </categories>
+    <content_rating type="oars-1.1"/>
+  <custom><value key="flathub::verification::verified">true</value>
+  <value key="flathub::verification::timestamp">1682352604</value>
+  <value key="flathub::verification::method">website</value>
+  <value key="flathub::verification::website">gimp.org</value>
+  <value key="flathub::verification::login_is_organization">false</value>
+  <value key="flathub::build::build_log_url">https://builds.flathub.org/api/pipelines/1f8e2d1d-02b0-46ef-9f98-054acbf7e81c/log_url</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.gnome.Platform/x86_64/51" sdk="org.gnome.Sdk/x86_64/51">app/org.gimp.GIMP/x86_64/stable</bundle>
+    <metadata>
+       <value key="X-Flatpak-Tags">GTK+3,stable</value>
+    </metadata>
+  </component>
+  <component type="desktop-application">
+    <id>com.obsproject.Studio</id>
+    <name>OBS Studio</name>
+    <summary>Live stream and record videos</summary>
+    <project_license>GPL-2.0-or-later</project_license>
+    <developer id="com.obsproject">
+      <name>OBS Project</name>
+    </developer>
+    <developer_name>OBS Project</developer_name>
+    <launchable type="desktop-id">com.obsproject.Studio.desktop</launchable>
+    <icon height="64" type="cached" width="64">com.obsproject.Studio.png</icon>
+    <icon height="64" scale="2" type="cached" width="64">com.obsproject.Studio.png</icon>
+    <icon height="128" type="cached" width="128">com.obsproject.Studio.png</icon>
+    <icon height="128" scale="2" type="cached" width="128">com.obsproject.Studio.png</icon>
+    <icon type="stock">com.obsproject.Studio</icon>
+    <icon height="128" type="remote" width="128">https://dl.flathub.org/media/com/obsproject/Studio/96d6415bfdde18eb1806407f2d4bb361/icons/128x128/com.obsproject.Studio.png</icon>
+    <icon height="128" scale="2" type="remote" width="128">https://dl.flathub.org/media/com/obsproject/Studio/96d6415bfdde18eb1806407f2d4bb361/icons/128x128@2/com.obsproject.Studio.png</icon>
+    <url type="homepage">https://obsproject.com</url>
+    <url type="bugtracker">https://github.com/obsproject/obs-studio/issues</url>
+    <url type="donation">https://obsproject.com/contribute</url>
+    <url type="translate">https://crowdin.com/project/obs-studio</url>
+    <url type="vcs-browser">https://github.com/obsproject/obs-studio</url>
+    <categories>
+      <category>AudioVideo</category>
+      <category>Recorder</category>
+    </categories>
+    <content_rating type="oars-1.1"/>
+    <custom>
+      <value key="flathub::manifest">https://github.com/obsproject/obs-studio/blob/f2aa9ce69caa7239ef26660b5889de4f53d9880e/build-aux/</value>
+    <value key="flathub::verification::verified">true</value>
+  <value key="flathub::verification::timestamp">1675687524</value>
+  <value key="flathub::verification::method">website</value>
+  <value key="flathub::verification::website">obsproject.com</value>
+  <value key="flathub::verification::login_is_organization">false</value>
+  <value key="flathub::build::build_log_url">https://github.com/obsproject/obs-studio/actions/runs/44974532750</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/26.08" sdk="org.freedesktop.Sdk/x86_64/26.08">app/com.obsproject.Studio/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>org.videolan.VLC</id>
+    <name>VLC</name>
+    <summary>VLC media player, the open-source multimedia player</summary>
+    <project_license>GPL-2.0+</project_license>
+    <project_group>VideoLAN</project_group>
+    <developer>
+      <name>VideoLAN et al.</name>
+    </developer>
+    <launchable type="desktop-id">org.videolan.VLC.desktop</launchable>
+    <icon height="48" type="cached" width="48">org.videolan.VLC.png</icon>
+    <icon height="64" type="cached" width="64">org.videolan.VLC.png</icon>
+    <icon height="128" type="remote" width="128">https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/icons/128x128/org.videolan.VLC.png</icon>
+    <icon height="128" type="cached" width="128">org.videolan.VLC.png</icon>
+    <icon type="stock">org.videolan.VLC</icon>
+    <url type="homepage">https://www.videolan.org/vlc/</url>
+    <url type="bugtracker">https://github.com/flathub/org.videolan.VLC/issues</url>
+    <url type="donation">https://www.videolan.org/contribute.html</url>
+    <categories>
+      <category>AudioVideo</category>
+      <category>Player</category>
+      <category>Recorder</category>
+    </categories>
+    <content_rating type="oars-1.1"/>
+  <custom><value key="flathub::build::build_log_url">https://builds.flathub.org/api/pipelines/016565bc-f805-4a77-af16-24ff1062f21e/log_url</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.kde.Platform/x86_64/5.15-25.08" sdk="org.kde.Sdk/x86_64/5.15-25.08">app/org.videolan.VLC/x86_64/stable</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>com.discordapp.Discord</id>
+    <name>Discord</name>
+    <summary>Talk, play, hang out</summary>
+    <project_license>LicenseRef-proprietary=https://discord.com/terms</project_license>
+    <developer id="com.discord">
+      <name>Discord Inc.</name>
+    </developer>
+    <launchable type="desktop-id">com.discordapp.Discord.desktop</launchable>
+    <icon height="48" type="cached" width="48">com.discordapp.Discord.png</icon>
+    <icon height="64" type="cached" width="64">com.discordapp.Discord.png</icon>
+    <icon height="64" scale="2" type="cached" width="64">com.discordapp.Discord.png</icon>
+    <icon height="128" type="remote" width="128">https://dl.flathub.org/media/com/discordapp/Discord/93cd974ef40bf8a3eafeec12f4123728/icons/128x128/com.discordapp.Discord.png</icon>
+    <icon height="128" type="cached" width="128">com.discordapp.Discord.png</icon>
+    <icon height="128" scale="2" type="remote" width="128">https://dl.flathub.org/media/com/discordapp/Discord/93cd974ef40bf8a3eafeec12f4123728/icons/128x128@2/com.discordapp.Discord.png</icon>
+    <icon height="128" scale="2" type="cached" width="128">com.discordapp.Discord.png</icon>
+    <icon type="stock">com.discordapp.Discord</icon>
+    <url type="homepage">https://discord.com</url>
+    <url type="bugtracker">https://support.discord.com/hc/categories/115000168371</url>
+    <url type="help">https://support.discord.com</url>
+    <url type="contact">https://discord.com/company-information</url>
+    <categories>
+      <category>InstantMessaging</category>
+      <category>Network</category>
+    </categories>
+    <content_rating type="oars-1.1">
+      <content_attribute id="social-chat">intense</content_attribute>
+      <content_attribute id="social-info">intense</content_attribute>
+      <content_attribute id="social-audio">intense</content_attribute>
+      <content_attribute id="social-contacts">intense</content_attribute>
+      <content_attribute id="money-purchasing">intense</content_attribute>
+    </content_rating>
+  <custom><value key="flathub::verification::verified">true</value>
+  <value key="flathub::verification::timestamp">1698448427</value>
+  <value key="flathub::verification::method">website</value>
+  <value key="flathub::verification::website">discordapp.com</value>
+  <value key="flathub::verification::login_is_organization">false</value>
+  <value key="flathub::build::build_log_url">https://builds.flathub.org/api/pipelines/4eeca65b-a6c4-4be1-b857-05441d8cc2b9/log_url</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/26.08" sdk="org.freedesktop.Sdk/x86_64/26.08">app/com.discordapp.Discord/x86_64/stable</bundle>
+    <metadata>
+       <value key="X-Flatpak-Tags">proprietary</value>
+    </metadata>
+  </component>
+  <component type="runtime">
+    <id>org.freedesktop.Platform.GL.default</id>
+    <name>Mesa</name>
+    <summary>Mesa - The 3D Graphics Library</summary>
+    <project_license>MIT</project_license>
+    <developer id="io.freedesktop_sdk">
+      <name>Freedesktop SDK</name>
+    </developer>
+    <developer_name>Freedesktop SDK</developer_name>
+    <url type="homepage">https://freedesktop-sdk.gitlab.io/</url>
+    <url type="bugtracker">https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/issues</url>
+    <url type="contact">https://matrix.to/#/#freedesktop-sdk:matrix.org</url>
+    <custom><value key="flathub::verification::verified">true</value>
+  <value key="flathub::verification::timestamp">1677588568</value>
+  <value key="flathub::verification::method">manual</value>
+  <value key="flathub::verification::login_is_organization">false</value>
+  <value key="flathub::build::build_log_url">https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/pipelines/3075119952</value>
+  <value key="flathub::build::build_ref_log_url">https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/pipelines/3075119952</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/25.08" sdk="org.freedesktop.Sdk/x86_64/25.08">runtime/org.freedesktop.Platform.GL.default/x86_64/25.08</bundle>
+  </component>
+  <component type="desktop-application">
+    <id>com.github.Matoking.protontricks</id>
+    <name>Protontricks</name>
+    <summary>Apps and fixes for Proton games</summary>
+    <project_license>GPL-3.0</project_license>
+    <developer id="matoking.com">
+      <name>Janne Pulkkinen</name>
+    </developer>
+    <launchable type="desktop-id">com.github.Matoking.protontricks.desktop</launchable>
+    <icon height="48" type="cached" width="48">com.github.Matoking.protontricks.png</icon>
+    <icon height="64" type="cached" width="64">com.github.Matoking.protontricks.png</icon>
+    <icon height="64" scale="2" type="cached" width="64">com.github.Matoking.protontricks.png</icon>
+    <icon height="128" type="remote" width="128">https://dl.flathub.org/media/com/github/Matoking.protontricks/e5996179a6e9b36d68abf900073e284f/icons/128x128/com.github.Matoking.protontricks.png</icon>
+    <icon height="128" type="cached" width="128">com.github.Matoking.protontricks.png</icon>
+    <icon height="128" scale="2" type="remote" width="128">https://dl.flathub.org/media/com/github/Matoking.protontricks/e5996179a6e9b36d68abf900073e284f/icons/128x128@2/com.github.Matoking.protontricks.png</icon>
+    <icon height="128" scale="2" type="cached" width="128">com.github.Matoking.protontricks.png</icon>
+    <icon type="stock">com.github.Matoking.protontricks</icon>
+    <url type="homepage">https://github.com/Matoking/protontricks</url>
+    <url type="bugtracker">https://github.com/Matoking/protontricks/issues</url>
+    <url type="help">https://github.com/Matoking/protontricks#readme</url>
+    <url type="vcs-browser">https://github.com/Matoking/protontricks</url>
+    <categories>
+      <category>Utility</category>
+    </categories>
+    <content_rating type="oars-1.1"/>
+  <custom><value key="flathub::verification::verified">true</value>
+  <value key="flathub::verification::timestamp">1676059268</value>
+  <value key="flathub::verification::method">login_provider</value>
+  <value key="flathub::verification::login_name">Matoking</value>
+  <value key="flathub::verification::login_provider">github</value>
+  <value key="flathub::verification::login_is_organization">true</value>
+  <value key="flathub::build::build_log_url">https://builds.flathub.org/api/pipelines/a1a1bfb3-d6a7-4064-aa6a-33e0005b839e/log_url</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/26.08" sdk="org.freedesktop.Sdk/x86_64/26.08">app/com.github.Matoking.protontricks/x86_64/stable</bundle>
+  </component>
+</components>
