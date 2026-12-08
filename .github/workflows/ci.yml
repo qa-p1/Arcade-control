@@ -211,7 +211,7 @@ jobs:
           pkgbuild --root "$RUNNER_TEMP/pkgroot" --identifier dev.arcade.livepkg --version 1.0 \
             --install-location /usr/local/arcade-livepkg "$RUNNER_TEMP/livepkg.pkg"
           sudo installer -pkg "$RUNNER_TEMP/livepkg.pkg" -target /
-          pkgutil --pkg-info dev.arcade.livepkg
+          pkgutil --pkg-info-plist dev.arcade.livepkg
       - name: Sources as the user (search, install, remove)
         timeout-minutes: 30
         env:

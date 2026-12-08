@@ -143,7 +143,13 @@ pub fn pkg_info(xml: &str) -> Result<(String, String, Option<i64>), String> {
     let d = v.as_dictionary().ok_or("pkgutil: not a dictionary")?;
     let get = |k: &str| d.get(k).and_then(|x| x.as_string()).unwrap_or("").to_string();
     let time = d.get("install-time").and_then(|x| x.as_signed_integer().or_else(|| x.as_unsigned_integer().map(|u| u as i64)));
-    Ok((get("pkg-version"), get("install-location"), time))
+    // `install-location` is relative to `volume` ("usr/local/x" on "/"), as pkgbuild's --install-location leaves it.
+    let volume = get("volume");
+    let volume = if volume.is_empty() { "/".to_string() } else { volume };
+    let loc = get("install-location");
+    let loc = format!("{}/{}", volume.trim_end_matches('/'), loc.trim_start_matches('/'));
+    let loc = if loc.len() > 1 { loc.trim_end_matches('/').to_string() } else { loc };
+    Ok((get("pkg-version"), loc, time))
 }
 
 /// `pkgutil --only-files --files <id>` joined to the install location.
@@ -238,6 +244,11 @@ mod tests {
         assert_eq!((v.as_str(), loc.as_str(), t), ("2.3.1", "/", Some(1756000000)));
         let f = pkg_files(&fixture("pkgutil/files-vendor.txt"), &loc);
         assert_eq!(f[3], "/usr/local/bin/vendortool");
+        // pkgbuild --install-location /usr/local/arcade-livepkg: pkgutil reports it without the leading slash
+        // (recorded on macOS 15 in CI, where the removal then named relative paths).
+        let (_, loc, _) = pkg_info(&fixture("pkgutil/info-relative.plist")).unwrap();
+        assert_eq!(loc, "/usr/local/arcade-livepkg");
+        assert_eq!(pkg_files("bin/arcade-livepkg\n", &loc), vec!["/usr/local/arcade-livepkg/bin/arcade-livepkg"]);
     }
 
     #[test]
