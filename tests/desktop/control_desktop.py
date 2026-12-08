@@ -189,6 +189,31 @@ try:
     # --- the full app from the launcher ----------------------------------------------------------------------------
     start()
     check("the launcher opens the full app", wait_ui(lambda u: u.get("visible") and u.get("shape") == "full", "full app") is not None, ui())
+
+    # Logs: Enter opens the whole line, Escape closes it before anything else.
+    key("CTRL", "9")
+    check("Ctrl+9 opens Logs", wait_ui(lambda u: u.get("page") == "logs", "logs page") is not None, ui())
+    if wait_ui(lambda u: u.get("rows", 0) > 0, "log lines", 8) is not None:
+        key("", "Return")
+        check("Enter opens the whole log line", ui().get("lineOpen") is True, ui())
+        key("", "Escape")
+        check("Escape: open line → log list", ui().get("lineOpen") is False and ui().get("shape") == "full", ui())
+    else:
+        print("NOTE logs: no readable lines on this runner; the line checks did not run", flush=True)
+    # Discover: Enter on an app opens its install review full-page; Escape goes back to the cards.
+    key("CTRL", "3")
+    check("Ctrl+3 opens Discover", wait_ui(lambda u: u.get("page") == "discover" and u.get("rows", 0) > 0, "discover cards") is not None, ui())
+    type_text("obs")
+    key("", "Return", 1.5)
+    if ui().get("pane") == "review":
+        check("Enter on a Discover card opens the install review", True)
+        key("", "Escape")
+        check("Escape: install review → Discover", ui().get("pane") == "live" and ui().get("page") == "discover", ui())
+    else:
+        print("NOTE discover: no install offer for 'obs' on this profile; review checks did not run", ui(), flush=True)
+    key("", "Escape")
+    check("Escape clears the Discover search", ui().get("query") == "", ui())
+    key("CTRL", "1")
     key("", "Escape")
     check("Escape: full app → apps popup", ui().get("shape") == "apps", ui())
     key("", "Escape")

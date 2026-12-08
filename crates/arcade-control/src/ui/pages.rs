@@ -307,6 +307,10 @@ impl PagesView {
             self.storage.rel.pop();
             return true;
         }
+        if p == Page::Logs && self.logs_open {
+            self.logs_open = false;
+            return true;
+        }
         false
     }
 

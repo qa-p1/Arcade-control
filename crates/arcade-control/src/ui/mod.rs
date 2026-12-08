@@ -683,6 +683,7 @@ impl ControlUi {
             "selected": self.sel,
             "marks": self.marks.len(),
             "jobs": self.running_jobs(),
+            "lineOpen": self.page == Page::Logs && self.pages.logs_open,
         })
     }
 
