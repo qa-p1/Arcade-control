@@ -47,14 +47,20 @@ Every CI run reprints these in the package job's summary. Gates reprints them fo
   the setup action's post step; conformance now runs on a copy. Control pins v1.3.1.
 - Arcade-tools #90 (db0fa1d): Link 1.3.0, Control in the tray (on demand), the system-updates dot.
 
+- Arcade-control #2 (cbaf769): Arcade Control 1.0. Tagged `v1.0.0-rc.1`, published on the test channel (prerelease);
+  Gates on rc.1 green on all three OSes (published files, install/repair/uninstall, conformance, Hyprland e2e,
+  Tier 2 smoke on mutter, kwin, sway and X11).
+
 ## Open PRs
 
-- Arcade-control #2: Arcade Control 1.0
+- Arcade-control: budgets.py hardened. On rc.1 its step failed ("timed out") behind `| tee` without pipefail, in CI
+  and in Gates, and still showed green. Windows are now matched by the instance's pid, process groups are reaped,
+  one unmeasured start comes first, and both steps set pipefail.
 
 ## Next
 
-1. Get #2 green (first desktop e2e run: Lua binds now carry a description) and merge it.
-2. Tag v1.0.0-rc.1 and run Gates. Then rc.2, with Gates `previous` set to rc.1 for the upgrade path.
+1. Merge the budgets fix, tag v1.0.0-rc.2 from it, run Gates with `previous` = v1.0.0-rc.1 (upgrade path) and read
+   the budgets from the published rc.2.
 
 ## Open / blocked
 
