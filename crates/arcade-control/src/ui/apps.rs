@@ -539,7 +539,8 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
                 kit.notice(ui, &control_core::text::couldnt("read its details", &e, "Press Ctrl+Enter, then Escape, to try again."), Tone::Warn);
             }
             Some(Ok(d)) => {
-                for (k, v) in d.fields.iter().filter(|(_, v)| !v.trim().is_empty()) {
+                // "Installation" repeats the Source line and the chip above.
+                for (k, v) in d.fields.iter().filter(|(k, v)| !v.trim().is_empty() && k.as_str() != "Installation") {
                     widgets::field(ui, kit, k, v, false);
                 }
                 if !d.depends.is_empty() {
@@ -569,23 +570,28 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
                     widgets::caption(ui, kit, "Permissions");
                     let flatpak = rec.source == SourceId::Flatpak;
                     let mut change = None;
-                    for perm in &d.permissions {
-                        let mut on = perm.granted;
-                        if perm.changeable && flatpak {
-                            if kit.switch_row(ui, &mut on, &perm.title, &perm.detail).changed() {
-                                change = Some((perm.id.clone(), on));
+                    kit.list(ui, |ui| {
+                        for perm in &d.permissions {
+                            let mut on = perm.granted;
+                            if perm.changeable && flatpak {
+                                if kit.switch_row(ui, &mut on, &perm.title, &perm.detail).changed() {
+                                    change = Some((perm.id.clone(), on));
+                                }
+                            } else {
+                                kit.row(ui, &perm.title, &perm.detail, |ui| {
+                                    kit.badge(ui, if perm.granted { "Allowed" } else { "Off" }, if perm.granted { Tone::Ok } else { Tone::Neutral })
+                                });
                             }
-                        } else {
-                            kit.row(ui, &perm.title, &perm.detail, |ui| {
-                                kit.badge(ui, if perm.granted { "Allowed" } else { "Off" }, if perm.granted { Tone::Ok } else { Tone::Neutral })
-                            });
                         }
-                    }
+                    });
                     if let Some(n) = &d.permissions_note {
                         ui.label(egui::RichText::new(n).size(12.0).color(colour(p.muted)));
                     }
                     if flatpak {
-                        ui.label(egui::RichText::new("Changes apply the next time the app starts.").size(12.0).color(colour(p.muted)));
+                        const NEXT: &str = "Changes apply the next time the app starts.";
+                        if d.permissions_note.as_deref() != Some(NEXT) {
+                            ui.label(egui::RichText::new(NEXT).size(12.0).color(colour(p.muted)));
+                        }
                         if kit.button_state(ui, "Reset permissions", ButtonKind::Ghost, true, false, true).clicked() {
                             let plan = Plan::new(format!("Reset permissions of {}", app.name))
                                 .step(Step::Run { cmd: control_sources::linux::Flatpak::reset_cmd(&rec.id) });
