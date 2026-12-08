@@ -11,6 +11,7 @@ USAGE
   arcade-control --show [apps|processes|storage|<page>] [--query TEXT] [--path FOLDER]
   arcade-control --check-updates        Check for updates and exit (the daily check)
   arcade-control --keeper               Hold the shortcuts (started at login where needed)
+  arcade-control --history              Record the last hour of process history (only with that setting on)
   arcade-control --status               One line of JSON; never opens a window
   arcade-control --version
   arcade-control --arcade-manifest
@@ -36,6 +37,7 @@ pub enum Cmd {
     Toggle(Popup),
     CheckUpdates,
     Keeper,
+    History,
     Status,
     Version,
     Manifest,
@@ -80,6 +82,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         }
         ["--check-updates"] => Cmd::CheckUpdates,
         ["--keeper"] => Cmd::Keeper,
+        ["--history"] => Cmd::History,
         ["--status"] => Cmd::Status,
         ["--version"] => Cmd::Version,
         ["--arcade-manifest"] => Cmd::Manifest,

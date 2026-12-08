@@ -38,7 +38,27 @@ Owner decisions from the planning conversation of 2026-12-08, with the reason wh
 | 32 | Shortcuts: Linux Super+U / Super+Shift+U; Windows Ctrl+Alt+U / Ctrl+Alt+P; macOS ⌃⌥U / ⌃⌥P | Win+U, Ctrl+Shift+Esc and ⌘U are taken by the systems. Caelestia's Super+U is removed by the owner; Control never edits config |
 | 33 | Accent: crate orange `#c2410c` / `#fb923c` (proposal) | The one hue family the fleet doesn't use; must pass the kit's contrast checks |
 
+## Decided by Claude, owner to confirm
+
+Each was the safest option at the time; change any of them by saying so.
+
+| # | Decision | Why / evidence |
+|---|---|---|
+| C1 | **R1: "Keep ready" is an opt-in setting, off by default.** Cold show measured on CI-like software rendering (Xvfb + llvmpipe, 4 cores, demo profile) is median 214–261 ms (apps popup) and ~219–260 ms (processes popup); 85–128 ms of that is the first frame. That misses 150 ms. With Keep ready on, a hidden process stays after the first close: warm show is median 61–68 ms (p90 ~70 ms, budget ≤ 100 ms) at ~42 MB hidden PSS (its own budget, ≤ 45 MB). | The rule: measure, and if cold misses 150 ms, implement Keep ready opt-in with its own budget. Real-GPU numbers come from LOCAL-PROMPTS C step 5. |
+| C2 | **A shortcut keeper** (`arcade-control --background`) holds the global shortcuts on Hyprland, X11 and macOS: 4.6 MB PSS / 6.4 MB RSS, one thread, no window and no Link endpoint. Windows needs no process (the Start-menu shortcuts carry the hotkeys). PERF-1 gives Control 8/12 MB. | A global shortcut needs something listening. The keeper is the smallest way to do that without editing the user's desktop config (decision 32). |
+| C3 | **Hyprland:** binds and the popup window rule are added at runtime: `hyprctl keyword bind`, or `hl.window_rule` via `hyprctl eval` on Lua configs (0.55+), matching class `dev.arcade.Control` and title `Arcade Control · …`. The keeper re-applies them after a config reload. Nothing is written to the config. | Same as Find's runtime-bind pattern; matching the title floats only the popups, not the full app. |
+| C4 | **Link on-demand profile:** an app declares `X-Arcade-Lifetime=on-demand` in its desktop entry (and `"lifetime":"on-demand"` in `--status`). Conformance then needs no tray icon and reports UI-3 as not applicable. | A repository check can read a desktop entry without running the app; Link PR #100. |
+| C5 | **Link's shared shortcut list** has only the apps popup (`Super+U` / `Ctrl+Alt+U`). The processes popup is in Control's own shortcut sheet and manifest. | One fleet-wide entry per app, as the other apps have. |
+| C6 | **Peer descriptions and tagline** ("Apps, processes, startup, storage and system info, one shortcut away.") written by Claude. | Copy, easy to change in Link's `manifest.rs`. |
+| C7 | **Accent soft and on-accent colours** come from the kit's formula on #c2410c / #fb923c and pass its contrast checks. | Decision 33 named only the base colours. |
+| C8 | **Per-app network on Linux without a helper:** TCP byte counters from `sock_diag`, mapped to processes by socket inode. This needs no privileges for the user's own apps. UDP and other users' processes show "—". macOS uses `nettop`. Windows shows "—" until an elevated ETW sampler exists (open, in STATUS). | No setcap or root helper to install or audit for 1.0. |
+| C9 | **macOS: `LSUIElement` is true** (no Dock icon). The full app is reached from the shortcut, Spotlight or `--show`. | An on-demand popup app; the popups must not add a Dock icon each time they open. |
+| C10 | **Live source tests run as root or Administrator** on throwaway CI runners and containers. These test Control's own code path when it is already elevated. The desktop password prompt (pkexec / UAC / osascript) is checked by hand in LOCAL-PROMPTS A, D and E. | CI has no one to answer a prompt. The elevation scripts themselves are unit-tested. |
+| C11 | **AUR, Flatpak, Scoop, winget, casks and the Mac App Store** have no live CI test. Each needs a helper, an account or a system service CI doesn't have. They are covered by fixture-tested parsers and plans, and by LOCAL-PROMPTS A–E. | Safety: no installs outside throwaway runners. |
+| C12 | **1.0 gates** come from this repo's `gates.yml`, not Link's `app-gates.yml`, which needs a previous stable release (for the upgrade, N-1 and delta jobs). The upgrade path is tested from an earlier rc to the current one, on Linux and Windows. From 1.0.1, `app-gates.yml` applies. | There is no earlier stable Control. |
+| C13 | **The user guide has no Processes screenshot.** Under Xvfb in CI, the process list shows the harness's own processes. | It would show the CI machine, not a user's desktop. Add one from the owner's PC. |
+
 ## Open (owner)
 
-- **R1 in PLAN §4:** if cold show latency misses the budget, "Keep ready" resident mode vs. accepting the latency.
+- **R1 in PLAN §4:** measured and handled as C1 above (Keep ready opt-in). The owner confirms, or chooses to accept the latency and drop the setting.
 - **Other Linux families** (apt, dnf, zypper, Nix): not in 1.0 unless the owner says so (BACKLOG).

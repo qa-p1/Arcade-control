@@ -80,7 +80,22 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
         Cmd::CheckUpdates => check_updates(),
+        Cmd::History => {
+            if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
+                return code(c);
+            }
+            match arcade_control::history::run() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("arcade-control: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Cmd::Keeper => {
+            if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
+                return code(c);
+            }
             let s: control_core::settings::Settings = control_core::files::load(&arcade_control::dirs().settings()).into_inner();
             match hotkey::keeper(&s.shortcuts) {
                 Ok(()) => ExitCode::SUCCESS,

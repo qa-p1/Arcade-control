@@ -59,6 +59,8 @@ pub struct ProcsView {
     pub first_sample: Option<Duration>,
     started: Option<Instant>,
     query: String,
+    /// The history sampler's last hour, applied to the graphs with the first sample.
+    prefill: Option<control_monitor::history::Ring>,
 }
 
 impl Default for ProcsView {
@@ -86,6 +88,7 @@ impl ProcsView {
             first_sample: None,
             started: None,
             query: String::new(),
+            prefill: None,
         }
     }
 
@@ -102,6 +105,9 @@ impl ProcsView {
         }
         let (tx, rx) = channel();
         self.rx = Some(rx);
+        if self.totals.is_empty() {
+            self.prefill = crate::history::load();
+        }
         self.run = Arc::new(AtomicBool::new(true));
         self.started = Some(Instant::now());
         let (run, rate) = (self.run.clone(), self.rate_ms.clone());
@@ -185,6 +191,18 @@ impl ProcsView {
         if self.fresh {
             if let Some(s) = &self.last {
                 self.groups = group(&s.procs, &self.hints);
+                if let Some(ring) = self.prefill.take() {
+                    let pt = |p: &control_monitor::history::Pt| Point { cpu: p.cpu, mem: p.mem, net: p.net, disk: p.disk };
+                    let skip = ring.totals.len().saturating_sub(HISTORY - 1);
+                    self.totals = ring.totals.iter().skip(skip).map(pt).collect();
+                    let names: HashMap<u32, String> = s.procs.iter().map(|p| (p.pid, p.name.to_lowercase())).collect();
+                    for g in &self.groups {
+                        let mut mine: Vec<String> = g.pids.iter().filter_map(|pid| names.get(pid).cloned()).collect();
+                        mine.sort();
+                        mine.dedup();
+                        self.hist.insert(g.key.clone(), ring.of(&mine).iter().skip(skip).map(pt).collect());
+                    }
+                }
                 for g in &self.groups {
                     let h = self.hist.entry(g.key.clone()).or_default();
                     h.push_back(Point { cpu: g.cpu, mem: g.mem as f32, net: g.net.unwrap_or(0) as f32, disk: g.disk as f32 });

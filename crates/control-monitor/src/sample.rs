@@ -58,6 +58,8 @@ pub struct Sampler {
     windows: HashSet<u32>,
     windows_at: Option<Instant>,
     statics: HashMap<u32, (Option<String>, Option<String>, Option<PathBuf>)>,
+    /// The history sampler's mode: names and numbers only (no command lines, windows or sensors).
+    lite: bool,
 }
 
 impl Default for Sampler {
@@ -76,7 +78,13 @@ impl Sampler {
             windows: HashSet::new(),
             windows_at: None,
             statics: HashMap::new(),
+            lite: false,
         }
+    }
+
+    /// For the background history sampler: no command lines, executables, users, windows or sensors.
+    pub fn lite() -> Sampler {
+        Sampler { lite: true, ..Sampler::new() }
     }
 
     /// One sample. The first call has CPU at 0 (no baseline yet); the UI takes
@@ -87,15 +95,19 @@ impl Sampler {
         self.last = Some(now);
         self.sys.refresh_cpu_usage();
         self.sys.refresh_memory();
-        let kind = ProcessRefreshKind::nothing()
-            .with_cpu()
-            .with_memory()
-            .with_disk_usage()
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet)
-            .with_user(UpdateKind::OnlyIfNotSet);
+        let kind = if self.lite {
+            ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage()
+        } else {
+            ProcessRefreshKind::nothing()
+                .with_cpu()
+                .with_memory()
+                .with_disk_usage()
+                .with_exe(UpdateKind::OnlyIfNotSet)
+                .with_cmd(UpdateKind::OnlyIfNotSet)
+                .with_user(UpdateKind::OnlyIfNotSet)
+        };
         self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-        if self.windows_at.map(|t| now.duration_since(t).as_secs() >= 2).unwrap_or(true) {
+        if !self.lite && self.windows_at.map(|t| now.duration_since(t).as_secs() >= 2).unwrap_or(true) {
             self.windows = window_pids();
             self.windows_at = Some(now);
         }
@@ -109,7 +121,7 @@ impl Sampler {
                 continue;
             }
             let pid = pid.as_u32();
-            let st = self.statics.entry(pid).or_insert_with(|| linux_extras(pid)).clone();
+            let st = if self.lite { (None, None, None) } else { self.statics.entry(pid).or_insert_with(|| linux_extras(pid)).clone() };
             let du = p.disk_usage();
             let name = p.name().to_string_lossy().to_string();
             procs.push(Proc {
@@ -132,7 +144,7 @@ impl Sampler {
                 window: self.windows.contains(&pid),
             });
         }
-        let temp = self.temperature();
+        let temp = if self.lite { None } else { self.temperature() };
         Snapshot {
             at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
             procs,
@@ -140,7 +152,7 @@ impl Sampler {
             cores,
             mem_used: self.sys.used_memory(),
             mem_total: self.sys.total_memory(),
-            gpu: gpu_busy(),
+            gpu: if self.lite { None } else { gpu_busy() },
             temp,
             net_ready: net.is_some(),
         }

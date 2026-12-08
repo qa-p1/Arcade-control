@@ -2,6 +2,7 @@
 //! per-app network and the header's sensors.
 
 pub mod group;
+pub mod history;
 pub mod net;
 pub mod quit;
 pub mod sample;
