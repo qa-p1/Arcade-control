@@ -29,6 +29,7 @@ impl Executor for Exec {
                 }
                 match control_elevate::run::stream(c, log, cancel)? {
                     0 => Ok(()),
+                    code if cmd.ok_codes.contains(&code) => Ok(()),
                     code => Err(format!("{} exited with {code}", cmd.program)),
                 }
             }

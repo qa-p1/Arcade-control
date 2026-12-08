@@ -83,9 +83,7 @@ pub fn apply(plan: &mut Plan, policy: SnapshotPolicy, tool: Option<&Tool>, core:
 
 pub fn list(cx: &ScanCx) -> Vec<Snap> {
     match tool(cx) {
-        Some(Tool::Snapper { config }) => {
-            cx.run_ok("snapper", &["-c", &config, "--jsonformat", "list"]).map(|j| parse_snapper(&j, &config)).unwrap_or_default()
-        }
+        Some(Tool::Snapper { config }) => cx.run_ok("snapper", &["-c", &config, "--jsonout", "list"]).map(|j| parse_snapper(&j, &config)).unwrap_or_default(),
         Some(Tool::Timeshift) => Vec::new(), // `timeshift --list` needs root; Roll back opens Timeshift.
         Some(Tool::RestorePoint) => {
             let s = "$o=Get-ComputerRestorePoint -ErrorAction SilentlyContinue|Select-Object SequenceNumber,Description,@{n='When';e={$_.ConvertToDateTime($_.CreationTime).ToString('s')}};ConvertTo-Json -InputObject @($o) -Compress";

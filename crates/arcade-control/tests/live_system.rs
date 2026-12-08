@@ -116,10 +116,11 @@ fn snapshots(cx: &Arc<ScanCx>) {
         assert_eq!(prompts() - asked, 1, "the snapshots and the install share one password prompt");
     }
     let after = snapshots::list(cx);
-    if after.len() != before + 2 {
-        let o = cx.runner.run("snapper", &["-c", "root", "--jsonformat", "list"]).unwrap();
-        panic!("a pre/post pair, read {after:#?} from `snapper --jsonformat list` (exit {}):\n{}\nstderr: {}", o.code, o.stdout, o.stderr);
-    }
+    // Recorded for fixtures/snapper: the output Control parses.
+    let o = cx.runner.run("snapper", &["-c", "root", "--jsonout", "list"]).unwrap();
+    println!("snapper --jsonout list (exit {}):\n{}{}", o.code, o.stdout, o.stderr);
+    assert_eq!(after.len(), before + 2, "a pre/post pair, read {after:#?}");
+    assert!(after.iter().any(|s| s.id == pre && s.ours), "the pre snapshot {pre} is listed as Control's: {after:#?}");
     let raw = command("snapper").args(["-c", "root", "list"]).output().unwrap();
     println!("{}", String::from_utf8_lossy(&raw.stdout));
     let rm = snap.scan(cx).unwrap().into_iter().find(|r| r.id == "hello-world").expect("hello-world installed");

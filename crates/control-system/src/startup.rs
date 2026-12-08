@@ -303,7 +303,8 @@ pub fn toggle(cx: &ScanCx, item: &Item, on: bool) -> Result<Plan, String> {
             if on {
                 Step::Run { cmd: Cmd::new("launchctl", &["bootstrap", &dom, &plist.display().to_string()]) }
             } else {
-                Step::Run { cmd: Cmd::new("launchctl", &["bootout", &format!("{dom}/{label}")]) }
+                // Not loaded (installed since login, or already stopped): exit 3, nothing to stop.
+                Step::Run { cmd: Cmd::new("launchctl", &["bootout", &format!("{dom}/{label}")]).ok_code(3) }
             }
         }
         Origin::Hyprland { .. } | Origin::LoginItem => return Err("Can't be switched here".into()),
