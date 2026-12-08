@@ -95,6 +95,16 @@ mod imp {
 
     pub fn elevated(ops: &[Op], log: &mut dyn FnMut(&str), cancel: &AtomicBool) -> Outcome {
         let script = crate::compose_script(ops, &crate::resolve).map_err(|e| e.0)?;
+        // Already root (a root shell, a CI runner under sudo): the same allow-listed script, without a prompt.
+        // SAFETY: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            let mut cmd = arcade_link::process::command("/bin/sh");
+            cmd.arg("-c").arg(&script);
+            return match stream(cmd, log, cancel)? {
+                0 => Ok(()),
+                n => Err(format!("exited with {n}")),
+            };
+        }
         let osa = format!("do shell script {} with administrator privileges", crate::applescript_string(&script));
         let mut cmd = arcade_link::process::command("/usr/bin/osascript");
         cmd.arg("-e").arg(osa);

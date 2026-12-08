@@ -62,11 +62,66 @@ fn live_system() {
     startup_entries(&cx);
     #[cfg(target_os = "linux")]
     user_service(&cx);
+    #[cfg(target_os = "linux")]
+    snapshots(&cx);
     processes(&work);
     storage(&work);
     cleanup(&cx);
     system(&cx);
     let _ = std::fs::remove_dir_all(&work);
+}
+
+// ---------------------------------------------------------------- Snapshots before changes (LOCAL-PROMPTS B4)
+
+/// A real snapper pre/post pair around a real elevated change (a snap install), in the one password prompt.
+/// `ARCADE_CONTROL_LIVE_SNAPPER=1` on a runner with a snapper `root` config; elsewhere skipped.
+#[cfg(target_os = "linux")]
+fn snapshots(cx: &Arc<ScanCx>) {
+    use control_core::ops::Op;
+    use control_core::settings::SnapshotPolicy;
+    use control_system::snapshots::{self, Tool};
+    if std::env::var_os("ARCADE_CONTROL_LIVE_SNAPPER").is_none() {
+        println!("SKIP snapshots: ARCADE_CONTROL_LIVE_SNAPPER is not set");
+        return;
+    }
+    let tool = snapshots::tool(cx).expect("snapper with a root config is set up on this runner");
+    assert!(matches!(tool, Tool::Snapper { .. }), "expected snapper, found {tool:?}");
+    let snap = control_sources::all("linux").into_iter().find(|s| s.id() == control_core::model::SourceId::Snap).unwrap();
+    let hit = snap.search(cx, "hello-world").unwrap().into_iter().find(|a| a.id == "hello-world").expect("snap search finds hello-world");
+    let mut plan = snap.plan_install(cx, &hit).unwrap();
+    assert!(snapshots::apply(&mut plan, SnapshotPolicy::Always, Some(&tool), false), "the plan takes a snapshot first");
+    assert!(matches!(plan.ops()[0], Op::SnapperCreate { .. }));
+    let before = snapshots::list(cx).len();
+    let prompts =
+        || std::env::var_os("ARCADE_CONTROL_LIVE_PROMPTS").and_then(|p| std::fs::read_to_string(p).ok()).map_or(0, |s| s.matches("arcade-live-prompt").count());
+    let asked = prompts();
+    let exec = Exec { cx: cx.clone() };
+    let cancel = AtomicBool::new(false);
+    let mut log = String::new();
+    for step in &plan.steps {
+        exec.run(
+            step,
+            &mut |l| {
+                log.push_str(l);
+                log.push('\n');
+            },
+            &cancel,
+        )
+        .unwrap_or_else(|e| panic!("snapshot + install: {e}\n{log}"));
+    }
+    let pre =
+        log.lines().find_map(|l| l.strip_prefix("Snapshot ")?.strip_suffix(" taken (pre)")).unwrap_or_else(|| panic!("no pre snapshot in the log:\n{log}"));
+    assert!(log.contains(&format!("Snapshot pair {pre} taken (post)")), "no post snapshot after the change:\n{log}");
+    if std::env::var_os("ARCADE_CONTROL_LIVE_PROMPTS").is_some() {
+        assert_eq!(prompts() - asked, 1, "the snapshots and the install share one password prompt");
+    }
+    let after = snapshots::list(cx);
+    assert_eq!(after.len(), before + 2, "a pre/post pair: {after:#?}");
+    let raw = command("snapper").args(["-c", "root", "list"]).output().unwrap();
+    println!("{}", String::from_utf8_lossy(&raw.stdout));
+    let rm = snap.scan(cx).unwrap().into_iter().find(|r| r.id == "hello-world").expect("hello-world installed");
+    execute(cx, &snap.plan_remove(cx, &[rm], control_sources::RemoveOpts::default()).unwrap());
+    pass(&format!("snapper pre/post pair {pre} around a snap install, in one job"));
 }
 
 // ---------------------------------------------------------------- Startup (LOCAL-PROMPTS C2, D5, E5)

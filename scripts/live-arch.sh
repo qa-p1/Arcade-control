@@ -1,5 +1,5 @@
 #!/bin/sh
-# live-arch.sh <live_sources binary>: Control's live source tests on Arch as a normal desktop user would meet them.
+# live-arch.sh <live_sources binary> [<live_system binary>]: Control's live source tests on Arch as a normal desktop user would meet them.
 # Runs as root inside a throwaway Arch container (CI, or `docker run --privileged`), never on a real machine:
 #   - a user `tester` runs the tests; installs and removals ask through pkexec, which a polkit rule answers, and a
 #     wrapper logs one `arcade-live-prompt` line per prompt, so the test can check one prompt per job;
@@ -8,6 +8,7 @@
 #     (AccountsService): it runs on the Ubuntu runner, see scripts/live-ubuntu.sh.
 set -eu
 bin=$(realpath "$1")
+sys=${2:+$(realpath "$2")}
 
 # A full upgrade first: never -Sy alone.
 for i in 1 2 3; do pacman -Syu --noconfirm --needed base-devel git polkit python-pipx nodejs npm sudo && break; sleep 10; done
@@ -57,6 +58,10 @@ status=0
 as_tester "PATH=$home/.local/bin:$home/.npm-global/bin:\$PATH ARCADE_CONTROL_LIVE_PROMPTS=$prompts \
   ARCADE_CONTROL_LIVE='${LIVE_PAIRS:-pacman:cowsay,aur:pfetch,appimage=Live App,manual=Live Tool,pipx=cowsay,npm=is-number}' \
   /tmp/live_sources --nocapture --test-threads=1" || status=$?
+if [ -n "$sys" ]; then
+  cp "$sys" /tmp/live_system && chmod 755 /tmp/live_system
+  as_tester "ARCADE_CONTROL_LIVE_SYSTEM=1 /tmp/live_system --nocapture --test-threads=1" || status=$?
+fi
 echo "--- password prompts (polkit) ---"
 grep arcade-live-prompt "$prompts" || true
 exit $status
