@@ -102,7 +102,7 @@ jobs:
           path: live/live_sources
 
   live-arch:
-    name: live tests (Arch container: pacman, pipx, npm)
+    name: "live tests (Arch container: pacman, pipx, npm)"
     needs: live-build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -110,7 +110,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: live-linux, path: live }
-      - name: Package tools (a full upgrade first: never -Sy alone)
+      - name: "Package tools (a full upgrade first: never -Sy alone)"
         timeout-minutes: 15
         run: |
           for i in 1 2 3; do pacman -Syu --noconfirm --needed python-pipx nodejs npm && break; sleep 10; done
@@ -123,7 +123,7 @@ jobs:
         run: chmod +x live/live_sources && live/live_sources --nocapture --test-threads=1
 
   live-snap:
-    name: live tests (Ubuntu: snap)
+    name: "live tests (Ubuntu: snap)"
     needs: live-build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -137,7 +137,7 @@ jobs:
         run: chmod +x live/live_sources && sudo -E live/live_sources --nocapture --test-threads=1
 
   live-windows:
-    name: live tests (Windows: Chocolatey)
+    name: "live tests (Windows: Chocolatey)"
     needs: check
     runs-on: windows-2022
     timeout-minutes: 45
@@ -154,7 +154,7 @@ jobs:
         run: cargo test --locked -p arcade-control --test live_sources -- --nocapture --test-threads=1
 
   live-macos:
-    name: live tests (macOS: Homebrew)
+    name: "live tests (macOS: Homebrew)"
     needs: check
     runs-on: macos-15
     timeout-minutes: 45
