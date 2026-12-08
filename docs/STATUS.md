@@ -62,6 +62,11 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Merged
 
+- Arcade-control #11 (d901c5d), Arcade-Link #103 (208fd6b), Arcade-tools #91 (600ea7c): committed
+  `.claude/settings.json` (attribution off) and a `CLAUDE.md` rule: no Claude co-author or session lines in commits,
+  merges or PRs, commits under the owner's identity, explicit messages on API merges.
+- Arcade-control #10: pin Link v1.3.2. Tagged `v1.0.0-rc.5`, published on the test channel (prerelease, 6 files; the
+  macOS jobs waited on runner capacity and passed on re-run). Gates on rc.5 with previous = `v1.0.0-rc.3`: all green.
 - Arcade-Link #102 (8285f7b), tagged `v1.3.2`: the desktop e2e's System packages step has a deadline per apt attempt,
   a 20 s request timeout and a mirror fallback. A stalled runner mirror had failed Control's rc.4 release twice in a
   row before any test ran (the `v1.0.0-rc.4` tag exists; nothing was published from it).
@@ -91,12 +96,11 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Open PRs
 
-- Arcade-control (this branch): pin Link v1.3.2. Merge on green, then tag `v1.0.0-rc.5` and run Gates with
-  previous = `v1.0.0-rc.3`.
+None.
 
 ## Next
 
-1. **Owner: give Control the update-signing key, then run Promote with `rc-tag` = `v1.0.0-rc.3`.** Promote ran and
+1. **Owner: give Control the update-signing key, then run Promote with `rc-tag` = `v1.0.0-rc.5`.** Promote ran and
    stopped at its own check: `ARCADE_UPDATE_SIGNING_KEY is missing; nothing is published unsigned`. The fleet's private
    key lives only in the other apps' Actions secrets (Link docs/SIGNING.md: never written to disk), so it can't be
    copied, and only an owner can set a secret. Two ways, both from SIGNING.md:
@@ -104,7 +108,8 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
      *next* key, release Tools, run Promote; later set the same key on the other apps to finish the rotation; or
    - regenerate the fleet key with `--secret-to-gh` for every app repo including `qa-p1/Arcade-control`, and commit
      the new public key to Tools as the current key (stable updates of the other apps then wait for that Tools).
-   The rc.3 files are the ones Gates verified; Promote republishes those bytes, no rebuild.
+   The rc.5 files are the ones Gates verified; Promote republishes those bytes, no rebuild. The owner's local
+   takeover prompt walks through this.
 2. The owner's desktop checks in the right-hand column of the LOCAL-PROMPTS table: any failure there becomes a 1.0.x
    fix.
 
