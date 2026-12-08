@@ -242,7 +242,11 @@ pub fn process_list(filter: Option<&str>) -> Value {
         .iter()
         .filter(|p| {
             q.as_deref()
-                .map(|q| q.parse::<u32>().ok() == Some(p.pid) || p.name.to_lowercase().contains(q) || p.exe.as_ref().map(|e| e.to_string_lossy().to_lowercase().contains(q)).unwrap_or(false))
+                .map(|q| {
+                    q.parse::<u32>().ok() == Some(p.pid)
+                        || p.name.to_lowercase().contains(q)
+                        || p.exe.as_ref().map(|e| e.to_string_lossy().to_lowercase().contains(q)).unwrap_or(false)
+                })
                 .unwrap_or(true)
         })
         .map(|p| {

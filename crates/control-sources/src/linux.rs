@@ -52,7 +52,8 @@ fn owned_launchers(cx: &ScanCx) -> HashMap<String, desktop::Entry> {
 /// The path as the system sees it (tests root their trees elsewhere).
 fn real_path(cx: &ScanCx, p: &Path) -> String {
     match p.strip_prefix(&cx.root) {
-        Ok(rel) if cx.root != Path::new("/") => format!("/{}", rel.display()),
+        // Joined with `/` whatever the host: these are Linux paths (the tests also run on Windows).
+        Ok(rel) if cx.root != Path::new("/") => rel.components().fold(String::new(), |acc, c| format!("{acc}/{}", c.as_os_str().to_string_lossy())),
         _ => p.display().to_string(),
     }
 }
@@ -1242,7 +1243,8 @@ mod tests {
             apps.join("appimagekit_t3.desktop"),
             format!(
                 "[Desktop Entry]\nType=Application\nName=T3 Code\nExec=\"{}\" %U\nIcon=t3code\n",
-                home.join("Applications/T3-Code-0.9.8-x86_64.AppImage").display()
+                // Exec escapes backslashes (a Windows host's temp path).
+                home.join("Applications/T3-Code-0.9.8-x86_64.AppImage").display().to_string().replace('\\', "\\\\")
             ),
         )
         .unwrap();

@@ -1,7 +1,7 @@
 //! macOS parsers: Homebrew's JSON, `mas` text, `pkgutil` plists and lists,
 //! app bundles' Info.plist and Sparkle appcasts.
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use control_core::model::{Available, Kind, Record, SourceId, Update};
 
@@ -41,7 +41,7 @@ pub fn brew_info(json: &str) -> Result<Vec<Record>, String> {
         let mut zap = Vec::new();
         for a in arr(c, "artifacts") {
             if let Some(app) = a.get("app").and_then(|x| x.as_array()).and_then(|x| x.first()).and_then(|x| x.as_str()) {
-                r.install_path = Some(Path::new("/Applications").join(app));
+                r.install_path = Some(PathBuf::from(format!("/Applications/{app}")));
                 r.kind = Kind::App;
             }
             for z in a.get("zap").and_then(|x| x.as_array()).map(Vec::as_slice).unwrap_or(&[]) {
@@ -115,7 +115,7 @@ pub fn mas_list(text: &str) -> Vec<Record> {
         .filter_map(mas_line)
         .map(|(id, name, ver)| {
             let mut r = Record::new(SourceId::Mas, &id, &name).with_version(ver);
-            r.install_path = Some(Path::new("/Applications").join(format!("{name}.app")));
+            r.install_path = Some(PathBuf::from(format!("/Applications/{name}.app")));
             r.scope = Some("system".into());
             r
         })
@@ -203,6 +203,7 @@ fn attr_or_tag(item: &str, key: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::fixture;
+    use std::path::Path;
 
     #[test]
     fn brew() {
