@@ -29,7 +29,7 @@ pub enum Sort {
 }
 
 pub enum RowRef {
-    Caption(&'static str),
+    Caption(String),
     Group(usize),
     Proc(usize, u32),
 }
@@ -37,6 +37,7 @@ pub enum RowRef {
 #[derive(Default, Clone, Copy)]
 pub struct Point {
     pub cpu: f32,
+    pub gpu: f32,
     pub mem: f32,
     pub net: f32,
     pub disk: f32,
@@ -192,7 +193,7 @@ impl ProcsView {
             if let Some(s) = &self.last {
                 self.groups = group(&s.procs, &self.hints);
                 if let Some(ring) = self.prefill.take() {
-                    let pt = |p: &control_monitor::history::Pt| Point { cpu: p.cpu, mem: p.mem, net: p.net, disk: p.disk };
+                    let pt = |p: &control_monitor::history::Pt| Point { cpu: p.cpu, gpu: 0.0, mem: p.mem, net: p.net, disk: p.disk };
                     let skip = ring.totals.len().saturating_sub(HISTORY - 1);
                     self.totals = ring.totals.iter().skip(skip).map(pt).collect();
                     let names: HashMap<u32, String> = s.procs.iter().map(|p| (p.pid, p.name.to_lowercase())).collect();
@@ -205,7 +206,7 @@ impl ProcsView {
                 }
                 for g in &self.groups {
                     let h = self.hist.entry(g.key.clone()).or_default();
-                    h.push_back(Point { cpu: g.cpu, mem: g.mem as f32, net: g.net.unwrap_or(0) as f32, disk: g.disk as f32 });
+                    h.push_back(Point { cpu: g.cpu, gpu: 0.0, mem: g.mem as f32, net: g.net.unwrap_or(0) as f32, disk: g.disk as f32 });
                     if h.len() > HISTORY {
                         h.pop_front();
                     }
@@ -214,7 +215,7 @@ impl ProcsView {
                 self.hist.retain(|k, _| live.contains(k));
                 let net: u64 = self.groups.iter().filter_map(|g| g.net).sum();
                 let disk: u64 = self.groups.iter().map(|g| g.disk).sum();
-                self.totals.push_back(Point { cpu: s.cpu, mem: s.mem_used as f32, net: net as f32, disk: disk as f32 });
+                self.totals.push_back(Point { cpu: s.cpu, gpu: s.gpu.unwrap_or(0.0), mem: s.mem_used as f32, net: net as f32, disk: disk as f32 });
                 if self.totals.len() > HISTORY {
                     self.totals.pop_front();
                 }
@@ -237,9 +238,11 @@ impl ProcsView {
         self.rows.clear();
         for kind in [GroupKind::App, GroupKind::Background] {
             let mut first = true;
+            let n = self.groups.iter().filter(|g| g.kind == kind && matches(g)).count();
             for (i, g) in self.groups.iter().enumerate().filter(|(_, g)| g.kind == kind && matches(g)) {
-                if first && kind == GroupKind::Background {
-                    self.rows.push(RowRef::Caption("Background"));
+                if first {
+                    let what = if kind == GroupKind::App { "Apps" } else { "Background" };
+                    self.rows.push(RowRef::Caption(format!("{what} · {n}")));
                 }
                 first = false;
                 self.rows.push(RowRef::Group(i));
@@ -402,27 +405,84 @@ fn rate(v: Option<u64>) -> String {
     }
 }
 
-/// The header numbers: CPU, memory, GPU, temperature.
+/// The machine at a glance: four live graph cards in the full app, one line in the popup.
 pub fn head(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let p = kit.palette;
     let Some(s) = &c.procs.last else {
         ui.add_space(8.0);
         return;
     };
-    ui.add_space(10.0);
-    ui.horizontal(|ui| {
-        ui.add_space(20.0);
-        let mut stat = |label: &str, value: String| {
-            ui.label(egui::RichText::new(label).size(12.0).color(colour(p.muted)));
-            ui.label(egui::RichText::new(value).size(13.0).strong().color(colour(p.text)));
-            ui.add_space(14.0);
-        };
-        stat("CPU", pct(s.cpu));
-        stat("Memory", format!("{} of {}", fsize(s.mem_used), fsize(s.mem_total)));
-        stat("GPU", s.gpu.map(pct).unwrap_or_else(|| "—".into()));
-        stat("Temperature", s.temp.map(|t| format!("{t:.0} °C")).unwrap_or_else(|| "—".into()));
-    });
-    ui.add_space(6.0);
+    let net_total: u64 = c.procs.groups.iter().filter_map(|g| g.net).sum();
+    let disk_total: u64 = c.procs.groups.iter().map(|g| g.disk).sum();
+    let mem_pct = if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 };
+    if c.shape != Shape::Full {
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.add_space(20.0);
+            let mut stat = |label: &str, value: String| {
+                ui.label(egui::RichText::new(label).size(12.0).color(colour(p.muted)));
+                ui.label(egui::RichText::new(value).size(13.0).strong().color(colour(p.text)));
+                ui.add_space(14.0);
+            };
+            stat("CPU", pct(s.cpu));
+            stat("Memory", format!("{} of {}", fsize(s.mem_used), fsize(s.mem_total)));
+            if let Some(g) = s.gpu {
+                stat("GPU", pct(g));
+            }
+            if let Some(t) = s.temp {
+                stat("Temperature", format!("{t:.0} °C"));
+            }
+            if s.gpu.is_none() && s.temp.is_none() {
+                stat("Disk", rate(Some(disk_total)));
+            }
+        });
+        ui.add_space(6.0);
+        ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), egui::Stroke::new(1.0, colour(p.line)));
+        return;
+    }
+    let totals: Vec<Point> = c.procs.totals.iter().copied().collect();
+    let series = |f: fn(&Point) -> f32| totals.iter().map(f).collect::<Vec<f32>>();
+    let temp = s.temp.map(|t| format!("{t:.0} °C"));
+    let mut cards: Vec<(&str, String, String, Vec<f32>, Option<f32>, u32)> = vec![
+        (
+            "CPU",
+            pct(s.cpu),
+            temp.clone().map(|t| format!("{} cores · {t}", s.cores)).unwrap_or_else(|| format!("{} cores", s.cores)),
+            series(|x| x.cpu),
+            Some(100.0),
+            kit.ink.accent,
+        ),
+        ("Memory", fsize(s.mem_used), format!("of {} · {mem_pct:.0}%", fsize(s.mem_total)), series(|x| x.mem), Some(s.mem_total as f32), 0x2563EB),
+        (
+            "Network",
+            if s.net_ready { format!("{}/s", fsize(net_total)) } else { "—".into() },
+            if s.net_ready { "all apps, in and out".into() } else { "not available here".into() },
+            series(|x| x.net),
+            None,
+            0x0D9488,
+        ),
+    ];
+    match s.gpu {
+        Some(g) => {
+            cards.push(("GPU", pct(g), temp.map(|t| format!("chip {t}")).unwrap_or_else(|| "busy time".into()), series(|x| x.gpu), Some(100.0), 0x9333EA))
+        }
+        None => cards.push(("Disk", format!("{}/s", fsize(disk_total)), "read and write, all apps".into(), series(|x| x.disk), None, 0x9333EA)),
+    }
+    let full = ui.available_rect_before_wrap();
+    let (pad, gap, h) = (20.0, 12.0, 92.0);
+    let w = (full.width() - pad * 2.0 - gap * 3.0) / 4.0;
+    let top = full.top() + 14.0;
+    for (i, (label, value, sub, vals, max, col)) in cards.iter().enumerate() {
+        let r = Rect::from_min_size(egui::pos2(full.left() + pad + i as f32 * (w + gap), top), Vec2::new(w, h));
+        ui.painter().rect(r, 10.0, colour(p.panel), egui::Stroke::new(1.0, colour(p.line)), egui::StrokeKind::Inside);
+        widgets::text(ui, r.min + Vec2::new(14.0, 18.0), Align2::LEFT_CENTER, label, 12.0, 500, colour(p.muted));
+        let g = widgets::text(ui, r.min + Vec2::new(14.0, 40.0), Align2::LEFT_CENTER, value, 19.0, 600, colour(p.text));
+        let _ = g;
+        widgets::text(ui, r.min + Vec2::new(14.0, 60.0), Align2::LEFT_CENTER, &widgets::fit(ui, sub, 11.5, w - 28.0), 11.5, 400, colour(p.faint));
+        let sr = Rect::from_min_max(egui::pos2(r.left() + 10.0, r.bottom() - 24.0), egui::pos2(r.right() - 10.0, r.bottom() - 8.0));
+        widgets::spark_to(ui, vals, colour(*col), sr, *max);
+    }
+    ui.allocate_space(Vec2::new(full.width(), h + 26.0));
     ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), egui::Stroke::new(1.0, colour(p.line)));
 }
 
@@ -475,13 +535,23 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
     }
     let n = c.procs.rows.len();
     let mut clicked = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 44.0, n, |ui, range| {
-        for i in range {
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for i in 0..n {
             let selected = i == c.sel;
-            let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+            let h = if matches!(c.procs.rows[i], RowRef::Caption(_)) {
+                if i == 0 {
+                    26.0
+                } else {
+                    34.0
+                }
+            } else {
+                46.0
+            };
+            let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
             match &c.procs.rows[i] {
                 RowRef::Caption(t) => {
-                    widgets::text(ui, Pos2::new(rect.left() + 12.0, rect.bottom() - 10.0), Align2::LEFT_CENTER, t, 11.5, 500, colour(p.faint));
+                    widgets::text(ui, Pos2::new(rect.left() + 12.0, rect.bottom() - 10.0), Align2::LEFT_CENTER, t, 11.5, 600, colour(p.faint));
                     continue;
                 }
                 RowRef::Group(gi) => {
@@ -505,7 +575,13 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                         500,
                         colour(p.text),
                     );
-                    let mut sub = format!("{} process{}", g.pids.len(), if g.pids.len() == 1 { "" } else { "es" });
+                    let mut sub = match g.pids.as_slice() {
+                        [one] => match c.procs.proc(*one) {
+                            Some(pr) if !pr.name.eq_ignore_ascii_case(&g.name) => format!("{} · PID {one}", pr.name),
+                            _ => format!("PID {one}"),
+                        },
+                        many => format!("{} processes", many.len()),
+                    };
                     if !g.orphans.is_empty() {
                         sub.push_str(&format!(" · {} left running after the app closed", g.orphans.len()));
                     }
@@ -596,7 +672,7 @@ fn details(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         return;
     };
     let kind = if g.kind == GroupKind::App { "App" } else { "Background" };
-    super::apps::head(ui, kit, &g.name, &format!("{kind} · {} processes", g.pids.len()));
+    super::apps::head(ui, kit, &g.name, &format!("{kind} · {} process{}", g.pids.len(), if g.pids.len() == 1 { "" } else { "es" }));
     ui.add_space(10.0);
     let hist: Vec<Point> = c.procs.hist.get(&g.key).map(|h| h.iter().copied().collect()).unwrap_or_default();
     let w = (ui.available_width() - 10.0) / 2.0;
