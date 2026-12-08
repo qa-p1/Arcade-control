@@ -2,7 +2,7 @@
 """Measures the SPEC §8 budgets on the demo profile under the current display:
 cold and warm show latency, window PSS per surface, hidden Keep ready PSS.
 Usage: budgets.py <arcade-control binary>. Linux (X11) with xdotool."""
-import json, os, statistics, subprocess, sys, tempfile, time
+import atexit, json, os, statistics, subprocess, sys, tempfile, time
 
 BIN = sys.argv[1]
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,11 +22,32 @@ def visible():
     return subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Arcade Control"], capture_output=True).returncode == 0
 
 
-def wait(cond, limit=10.0):
+STARTED = []
+
+
+def start(args, env):
+    # No stdout: a child left running must not hold the step's pipe (`| tee`) open.
+    p = subprocess.Popen([BIN] + args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    STARTED.append(p)
+    return p
+
+
+@atexit.register
+def stop_all():
+    for p in STARTED:
+        if p.poll() is None:
+            p.kill()
+
+
+STAGE = ["start"]
+
+
+def wait(cond, limit=30.0):
     end = time.time() + limit
     while not cond():
         if time.time() > end:
-            raise SystemExit("timed out")
+            raise SystemExit(f"timed out: {STAGE[0]}")
         time.sleep(0.002)
 
 
@@ -42,26 +63,31 @@ def cold(popup, n=8):
     for _ in range(n):
         env = profile()
         t = time.perf_counter()
-        p = subprocess.Popen([BIN, "--toggle", popup], env=env, stderr=subprocess.DEVNULL)
+        STAGE[0] = f"cold {popup}: window"
+        p = start(["--toggle", popup], env)
         wait(visible)
         out.append((time.perf_counter() - t) * 1000)
+        STAGE[0] = f"cold {popup}: window gone after kill"
         p.kill(); p.wait(); wait(lambda: not visible())
     return out
 
 
 def warm(n=8):
     env = profile(keep_ready=True)
-    p = subprocess.Popen([BIN, "--toggle", "apps"], env=env, stderr=subprocess.DEVNULL)
+    STAGE[0] = "warm: first window"
+    p = start(["--toggle", "apps"], env)
     wait(visible)
     out, hidden = [], []
     for _ in range(n):
         time.sleep(0.8)
+        STAGE[0] = "warm: hide on Escape"
         subprocess.run(["xdotool", "search", "--name", "Arcade Control", "windowfocus", "--sync", "key", "Escape"], capture_output=True)
         wait(lambda: not visible())
         time.sleep(1.5)
         hidden.append(pss_mb(p.pid))
         t = time.perf_counter()
-        subprocess.Popen([BIN, "--toggle", "apps"], env=env, stderr=subprocess.DEVNULL)
+        STAGE[0] = "warm: show again"
+        start(["--toggle", "apps"], env)
         wait(visible)
         out.append((time.perf_counter() - t) * 1000)
     p.kill(); p.wait()
@@ -70,7 +96,8 @@ def warm(n=8):
 
 def window_pss(args, keys=None):
     env = profile()
-    p = subprocess.Popen([BIN] + args, env=env, stderr=subprocess.DEVNULL)
+    STAGE[0] = f"window PSS {' '.join(args)}"
+    p = start(args, env)
     wait(visible)
     if keys:
         subprocess.run(["xdotool", "search", "--name", "Arcade Control", "windowfocus", "--sync", "key"] + keys, capture_output=True)
