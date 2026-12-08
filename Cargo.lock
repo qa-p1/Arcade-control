@@ -718,7 +718,7 @@ dependencies = [
  "control-core",
  "flate2",
  "plist",
- "quick-xml 0.41.0",
+ "quick-xml 0.42.0",
  "serde",
  "serde_json",
  "ureq",
