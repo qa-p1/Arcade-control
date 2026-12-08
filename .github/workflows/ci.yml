@@ -1,0 +1,295 @@
+# Checks, tests, live package-manager runs, package builds and the desktop suite. Packages, arcade-release.json and
+# checksums are workflow artifacts; releases are published only by release.yml, which calls this workflow.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  LINK_REF: v1.3.1
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Remove incomplete pinned toolchain
+        if: runner.os == 'Linux'
+        run: rustup toolchain uninstall 1.88.0 || true
+      - uses: dtolnay/rust-toolchain@360a4e93673de6630fac2478bc9e35244b01a759 # 1.88.0
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+      - name: Linux build dependencies
+        timeout-minutes: 20
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy (warnings are errors; Command::new is refused by clippy.toml)
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Tests (fixture parsers, plans, elevation allow-list, hand-off)
+        run: cargo test --locked --workspace
+      - name: Version, notices, vendored files and the shortcut sheet
+        shell: bash
+        run: |
+          python3 scripts/check-version.py
+          python3 scripts/notices.py --check
+          python3 scripts/check-vendored.py
+          cargo run --locked -q -p arcade-control -- --arcade-manifest > "$RUNNER_TEMP/manifest.json"
+          python3 tools/validate_shortcuts.py docs/user/shortcuts.json --manifest "$RUNNER_TEMP/manifest.json"
+
+  # Advisories, licences, bans and sources (deny.toml).
+  deny:
+    name: cargo deny (advisories, licences, bans, sources)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: --workspace --all-features
+          command: check
+
+  # The live source tests (tests/live_sources.rs) install and remove real packages with Control's own plans, so they
+  # run only on throwaway runners and containers, as root/Administrator (the code path Control takes when it is
+  # already elevated; the prompt itself is the desktop's). The test binary is built once on Ubuntu and run in an Arch
+  # container for pacman.
+  live-build:
+    name: live tests (build)
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Remove incomplete pinned toolchain
+        run: rustup toolchain uninstall 1.88.0 || true
+      - uses: dtolnay/rust-toolchain@360a4e93673de6630fac2478bc9e35244b01a759 # 1.88.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: false
+      - name: Linux build dependencies
+        timeout-minutes: 20
+        run: sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y libxkbcommon-dev libwayland-dev
+      - name: Build the live test binary
+        run: |
+          bin=$(cargo test --locked -p arcade-control --test live_sources --no-run --message-format=json \
+            | python3 -c 'import json,sys; print([m["executable"] for m in map(json.loads, sys.stdin) if m.get("reason")=="compiler-artifact" and m.get("executable") and m["target"]["name"]=="live_sources"][0])')
+          mkdir -p live && cp "$bin" live/live_sources
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-linux
+          path: live/live_sources
+
+  live-arch:
+    name: "live tests (Arch container: pacman, pipx, npm)"
+    needs: live-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: archlinux:latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: live-linux, path: live }
+      - name: "Package tools (a full upgrade first: never -Sy alone)"
+        timeout-minutes: 15
+        run: |
+          for i in 1 2 3; do pacman -Syu --noconfirm --needed python-pipx nodejs npm && break; sleep 10; done
+          pipx install cowsay
+          for i in 1 2 3; do npm install -g is-number && break; sleep 10; done
+      - name: pacman search/install/remove; pipx and npm scan/remove
+        timeout-minutes: 15
+        env:
+          ARCADE_CONTROL_LIVE: pacman:cowsay,pipx=cowsay,npm=is-number
+        run: chmod +x live/live_sources && live/live_sources --nocapture --test-threads=1
+
+  live-snap:
+    name: "live tests (Ubuntu: snap)"
+    needs: live-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: live-linux, path: live }
+      - name: snap search/install/remove
+        timeout-minutes: 15
+        env:
+          ARCADE_CONTROL_LIVE: snap:hello-world
+        run: chmod +x live/live_sources && sudo -E live/live_sources --nocapture --test-threads=1
+
+  live-windows:
+    name: "live tests (Windows: Chocolatey)"
+    needs: check
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@360a4e93673de6630fac2478bc9e35244b01a759 # 1.88.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: false
+      - name: choco search/install/remove (the runner account is an administrator)
+        timeout-minutes: 30
+        env:
+          ARCADE_CONTROL_LIVE: choco:nano
+        run: cargo test --locked -p arcade-control --test live_sources -- --nocapture --test-threads=1
+
+  live-macos:
+    name: "live tests (macOS: Homebrew)"
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@360a4e93673de6630fac2478bc9e35244b01a759 # 1.88.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: false
+      - name: brew search/install/remove
+        timeout-minutes: 30
+        env:
+          ARCADE_CONTROL_LIVE: brew:cowsay
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: cargo test --locked -p arcade-control --test live_sources -- --nocapture --test-threads=1
+
+  package:
+    name: package (${{ matrix.name }})
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: windows-x64, os: windows-2022 }
+          - { name: macos-universal, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Remove incomplete pinned toolchain
+        if: runner.os == 'Linux'
+        run: rustup toolchain uninstall 1.88.0 || true
+      - uses: dtolnay/rust-toolchain@360a4e93673de6630fac2478bc9e35244b01a759 # 1.88.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+      - name: Linux build dependencies
+        timeout-minutes: 20
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev desktop-file-utils xvfb xdotool dbus libfuse2
+      - name: Inno Setup compiler
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation did not complete' }
+      - name: Build installers
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: python3 scripts/package.py
+      - name: AppImage bundles no library the notices lack
+        if: runner.os == 'Linux'
+        run: python3 scripts/notices.py --check-appimage dist/Arcade-Control-x86_64.AppImage
+      - name: AppImage install, repair and uninstall (Link's isolated runner)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          git -c advice.detachedHead=false clone -q --depth 1 --branch "$LINK_REF" https://github.com/qa-p1/Arcade-Link "$RUNNER_TEMP/link"
+          python3 "$RUNNER_TEMP/link/tools/e2e.py" run -- python3 scripts/verify-appimage.py dist/Arcade-Control-x86_64.AppImage
+      - name: Budgets (Xvfb, llvmpipe; cold and warm show, window memory)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          Xvfb :99 -screen 0 1920x1080x24 & sleep 2
+          DISPLAY=:99 python3 scripts/budgets.py target/release/arcade-control | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Windows silent install/uninstall (CI account only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: packaging/windows/verify.ps1
+      - name: DMG install (CI account only)
+        if: runner.os == 'macOS'
+        run: |
+          minos=$(otool -arch all -l target/release/arcade-control | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{print $2; f=0}')
+          echo "minimum macOS per slice: $minos"
+          [ "$(echo "$minos" | grep -c '^11\.0$')" -eq 2 ] || { echo "expected two slices requiring macOS 11.0"; exit 1; }
+          v=$(python3 scripts/check-version.py)
+          packaging/macos/verify.sh "dist/Arcade-Control-$v-universal.dmg"
+          rm -rf "dist/Arcade Control.app"
+      - name: Smoke test
+        shell: bash
+        run: |
+          target/release/arcade-control --version
+          target/release/arcade-control --arcade-manifest | python3 -c 'import json,sys; m=json.load(sys.stdin); assert m["id"]=="arcade.control" and any(a["id"]=="control.uninstall" for a in m["actions"])'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.name }}
+          path: dist/*
+
+  release-manifest:
+    name: arcade-release.json
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Release manifest and checksums
+        run: |
+          v=$(python3 scripts/check-version.py)
+          python3 tools/arcade-release.py --id arcade.control --version "$v" --channel stable \
+            --notes "https://github.com/qa-p1/Arcade-control/blob/${GITHUB_SHA}/CHANGELOG.md" --windows-installer inno dist
+          python3 -c 'import json; m=json.load(open("dist/arcade-release.json")); assert all(a["installArgs"] == ["--install", "--silent"] for a in m["assets"] if a["kind"] == "appimage")'
+          cat dist/arcade-release.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-manifest
+          path: |
+            dist/arcade-release.json
+            dist/SHA256SUMS.txt
+
+  # arcade-link conformance on the repository and the AppImage this run built.
+  conformance:
+    needs: package
+    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.1
+    with:
+      artifact: package-linux-x64
+      link-ref: v1.3.1
+
+  # Tier 1 (headless Hyprland, Link's desktop harness) on the AppImage this run built: binds, popup rule and
+  # placement, UI-1 (no close on pointer leave or focus change), the Escape ladder, grow/shrink and toggles
+  # (tests/desktop/control_desktop.py). Gates runs the same on the published rc.
+  desktop:
+    needs: package
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.1
+    with:
+      name: control
+      test: tests/desktop/control_desktop.py
+      args: '"$APP"'
+      artifact: package-linux-x64
+      link-ref: v1.3.1

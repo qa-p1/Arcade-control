@@ -1,0 +1,1 @@
+[{"unit_file":"pipewire.service","state":"enabled","preset":"enabled"},{"unit_file":"syncthing.service","state":"enabled","preset":"disabled"},{"unit_file":"wireplumber.service","state":"enabled","preset":"enabled"}]

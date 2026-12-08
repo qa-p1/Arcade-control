@@ -1,0 +1,5 @@
+Scoop is up to date.
+
+Name   Installed Version Latest Version Missing Dependencies Info
+----   ----------------- -------------- -------------------- ----
+python 3.13.1            3.13.7

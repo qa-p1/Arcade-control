@@ -1,0 +1,4 @@
+[{"Name":"Microsoft Visual Studio Code (User)","Id":"Microsoft.VisualStudioCode","InstalledVersion":"1.107.0","Source":"winget","IsUpdateAvailable":true,"AvailableVersions":["1.107.1","1.107.0"]},
+{"Name":"7-Zip 25.01 (x64 edition)","Id":"7zip.7zip","InstalledVersion":"25.01","Source":"winget","IsUpdateAvailable":false,"AvailableVersions":["25.01"]},
+{"Name":"Steam","Id":"Valve.Steam","InstalledVersion":"2.10.91.91","Source":"winget","IsUpdateAvailable":false,"AvailableVersions":["2.10.91.91"]},
+{"Name":"Discord","Id":"ARP\\User\\X64\\Discord","InstalledVersion":"1.0.9218","Source":null,"IsUpdateAvailable":false,"AvailableVersions":[]}]

@@ -1,0 +1,4 @@
+Applications/VendorTool.app/Contents/Info.plist
+Applications/VendorTool.app/Contents/MacOS/VendorTool
+Library/LaunchDaemons/com.vendor.tool.helper.plist
+usr/local/bin/vendortool

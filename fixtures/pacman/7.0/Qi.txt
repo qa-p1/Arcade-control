@@ -1,0 +1,112 @@
+Name            : celluloid
+Version         : 0.27-1
+Description     : Simple GTK frontend for mpv
+Architecture    : x86_64
+URL             : https://github.com/celluloid-player/celluloid
+Licenses        : GPL-3.0-or-later
+Groups          : None
+Provides        : gnome-mpv
+Depends On      : gtk4  libadwaita  mpv
+Optional Deps   : None
+Required By     : None
+Optional For    : None
+Conflicts With  : gnome-mpv
+Replaces        : gnome-mpv
+Installed Size  : 2.10 MiB
+Packager        : Balló György <bgyorgy@archlinux.org>
+Build Date      : Wed Jul 16 18:20:11 2025
+Install Date    : Sun Sep 14 10:12:01 2025
+Install Reason  : Explicitly installed
+Install Script  : No
+Validated By    : Signature
+
+Name            : glibc
+Version         : 2.42+r17+gd7274d718e6f-1
+Description     : GNU C Library
+Architecture    : x86_64
+URL             : https://www.gnu.org/software/libc
+Licenses        : GPL-2.0-or-later  LGPL-2.1-or-later
+Groups          : None
+Provides        : None
+Depends On      : linux-api-headers>=4.10  tzdata  filesystem
+Optional Deps   : gd: for memusagestat
+                  perl: for mtrace [installed]
+Required By     : aspell  bash  coreutils  gtk4  zed  zen-browser-bin
+Optional For    : None
+Conflicts With  : None
+Replaces        : None
+Installed Size  : 48.55 MiB
+Packager        : Frederik Schwan <freswa@archlinux.org>
+Build Date      : Mon Nov 10 09:14:00 2025
+Install Date    : Thu Nov 13 21:02:44 2025
+Install Reason  : Installed as a dependency for another package
+Install Script  : Yes
+Validated By    : Signature
+
+Name            : ripgrep
+Version         : 14.1.1-1
+Description     : A search tool that combines the usability of ag with the raw speed of grep
+Architecture    : x86_64
+URL             : https://github.com/BurntSushi/ripgrep
+Licenses        : MIT  Unlicense
+Groups          : None
+Provides        : None
+Depends On      : gcc-libs  pcre2
+Optional Deps   : None
+Required By     : None
+Optional For    : None
+Conflicts With  : None
+Replaces        : None
+Installed Size  : 5.41 MiB
+Packager        : Orhun Parmaksız <orhun@archlinux.org>
+Build Date      : Sun Sep  8 12:00:00 2024
+Install Date    : Tue Oct  7 09:00:00 2025
+Install Reason  : Explicitly installed
+Install Script  : No
+Validated By    : Signature
+
+Name            : zed
+Version         : 0.214.6-1
+Description     : A high-performance, multiplayer code editor from the creators of Atom and Tree-sitter
+Architecture    : x86_64
+URL             : https://zed.dev
+Licenses        : AGPL-3.0-only  Apache-2.0  GPL-3.0-or-later
+Groups          : None
+Provides        : None
+Depends On      : alsa-lib  glibc  libxkbcommon-x11  vulkan-icd-loader  zstd
+Optional Deps   : clang: improved C/C++ language support
+Required By     : None
+Optional For    : None
+Conflicts With  : None
+Replaces        : None
+Installed Size  : 312.08 MiB
+Packager        : Caleb Maclennan <alerque@archlinux.org>
+Build Date      : Thu Oct  2 08:00:00 2025
+Install Date    : Fri Oct  3 19:44:10 2025
+Install Reason  : Explicitly installed
+Install Script  : No
+Validated By    : Signature
+
+Name            : zen-browser-bin
+Version         : 1.23.4b-1
+Description     : Performance oriented Firefox-based web browser
+Architecture    : x86_64
+URL             : https://zen-browser.app/
+Licenses        : MPL-2.0
+Groups          : None
+Provides        : zen-browser
+Depends On      : gtk3  libxt  mime-types  dbus-glib  nss  ttf-font  libpulse  ffmpeg
+Optional Deps   : hunspell-en_US: Spell checking, American English
+                  networkmanager: Location detection via available WiFi networks [installed]
+Required By     : None
+Optional For    : None
+Conflicts With  : zen-browser
+Replaces        : None
+Installed Size  : 212.40 MiB
+Packager        : Unknown Packager
+Build Date      : Tue Nov 18 10:00:00 2025
+Install Date    : Tue Nov 18 21:30:00 2025
+Install Reason  : Explicitly installed
+Install Script  : No
+Validated By    : None
+

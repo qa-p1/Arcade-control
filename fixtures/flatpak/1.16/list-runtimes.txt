@@ -1,0 +1,2 @@
+org.freedesktop.Platform	Freedesktop Platform	25.08.2	25.08	system	flathub	561.3 MB	Runtime platform for applications
+org.gnome.Platform	GNOME Application Platform version 47		47	system	flathub	1.1 GB	Shared libraries used by GNOME applications

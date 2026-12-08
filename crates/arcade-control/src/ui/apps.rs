@@ -1,0 +1,896 @@
+//! Apps: one list for installed and available apps, the live details pane,
+//! the uninstall/install/update reviews (SPEC §4.1, §4.2), Updates and Discover.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use arcade_link::design::egui::colour;
+use arcade_link::design::egui::components::{ButtonKind, Kit, Tone};
+use control_core::model::{App, Available, Kind, SourceId, Update};
+use control_core::plan::{Plan, Step};
+use control_core::text::size as fsize;
+use eframe::egui::{self, Key, Rect, Sense, Ui, Vec2};
+
+use super::widgets::{self, Row};
+use super::{take, ControlUi, Pane, ReviewKind, Shape};
+use crate::store::Store;
+
+pub enum Item {
+    Installed(usize),
+    Available(usize),
+}
+
+pub struct AvailGroup {
+    pub name: String,
+    pub options: Vec<Available>,
+    pub pick: usize,
+}
+
+#[derive(Default)]
+pub struct AppsView {
+    pub items: Vec<Item>,
+    key: Option<(String, bool, bool, u64, usize)>,
+    pub avail: Vec<AvailGroup>,
+    found_q: String,
+    pending: Option<(String, Instant)>,
+    asked: String,
+    pub search_errs: Vec<String>,
+    detail_for: Option<(String, Instant)>,
+    pub show_files: bool,
+}
+
+fn norm(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
+}
+
+impl AppsView {
+    pub fn refresh(&mut self, store: &mut Store, q: &str, all: bool, discover: bool) {
+        let q = q.trim();
+        // Network searches: after 300 ms of no typing, 2+ characters.
+        if q.chars().count() >= 2 && q != self.asked {
+            match &self.pending {
+                Some((p, at)) if p == q => {
+                    if at.elapsed() >= Duration::from_millis(300) {
+                        self.asked = q.to_string();
+                        self.pending = None;
+                        store.search(q);
+                    }
+                }
+                _ => self.pending = Some((q.to_string(), Instant::now())),
+            }
+        } else if q.chars().count() < 2 {
+            self.pending = None;
+        }
+        let key = (q.to_string(), all, discover, store.gen, self.avail.len() + self.found_q.len());
+        if self.key.as_ref() == Some(&key) {
+            return;
+        }
+        self.key = Some(key);
+        self.items.clear();
+        if !discover {
+            let mut hits: Vec<(u32, usize)> = store
+                .apps
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| all || (a.kind == Kind::App && !a.protected))
+                .filter_map(|(i, a)| {
+                    if q.is_empty() {
+                        return Some((0, i));
+                    }
+                    let ids: Vec<&str> = a.records.iter().map(|r| r.id.as_str()).collect();
+                    let mut f = vec![a.name.as_str(), a.description.as_str()];
+                    f.extend(ids);
+                    control_core::search::best(q, &f).map(|s| (s, i))
+                })
+                .collect();
+            hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            self.items.extend(hits.into_iter().map(|(_, i)| Item::Installed(i)));
+        }
+        if !q.is_empty() && self.found_q == q {
+            let installed: Vec<String> = store.apps.iter().flat_map(|a| a.records.iter().map(|r| norm(&r.id)).chain([norm(&a.name)])).collect();
+            for (i, g) in self.avail.iter().enumerate() {
+                if !installed.contains(&norm(&g.name)) && !g.options.iter().any(|o| installed.contains(&norm(&o.id))) {
+                    self.items.push(Item::Available(i));
+                }
+            }
+        }
+    }
+
+    /// Search results grouped into one row per app, sources in the recommended order.
+    pub fn found(&mut self, q: String, found: Vec<Available>, errs: Vec<String>, store: &Store) {
+        let mut groups: BTreeMap<String, AvailGroup> = BTreeMap::new();
+        let mut order = Vec::new();
+        for a in found {
+            let k = norm(&a.name);
+            if !groups.contains_key(&k) {
+                order.push(k.clone());
+            }
+            groups.entry(k).or_insert_with(|| AvailGroup { name: a.name.clone(), options: Vec::new(), pick: 0 }).options.push(a);
+        }
+        let ql = norm(&q);
+        let mut v: Vec<AvailGroup> = order.into_iter().filter_map(|k| groups.remove(&k)).collect();
+        for g in &mut v {
+            g.options.sort_by_key(|o| store.settings.source_rank(o.source));
+        }
+        // Exact names first, then by how good the name match is.
+        v.sort_by_key(|g| {
+            let n = norm(&g.name);
+            (n != ql, !n.starts_with(&ql), control_core::search::score(&q, &g.name).map(|s| u32::MAX - s).unwrap_or(u32::MAX))
+        });
+        v.truncate(60);
+        self.avail = v;
+        self.found_q = q;
+        self.search_errs = errs;
+        self.key = None;
+    }
+
+    pub fn selected_available(&self, sel: usize) -> Option<&AvailGroup> {
+        match self.items.get(sel) {
+            Some(Item::Available(i)) => self.avail.get(*i),
+            _ => None,
+        }
+    }
+
+    pub fn selected_app<'a>(&self, store: &'a Store, sel: usize) -> Option<&'a App> {
+        match self.items.get(sel) {
+            Some(Item::Installed(i)) => store.apps.get(*i),
+            _ => None,
+        }
+    }
+
+    pub fn searching(&self) -> bool {
+        self.pending.is_some() || (!self.asked.is_empty() && self.asked != self.found_q)
+    }
+}
+
+pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
+    let sel = c.sel;
+    if take(ctx, true, false, Key::H) {
+        c.show_all = !c.show_all;
+    }
+    if let Some(i) = match c.apps.items.get(sel) {
+        Some(super::apps::Item::Available(i)) => Some(*i),
+        _ => None,
+    } {
+        let g = &mut c.apps.avail[i];
+        if take(ctx, false, false, Key::ArrowRight) && g.pick + 1 < g.options.len() {
+            g.pick += 1;
+        }
+        if take(ctx, false, false, Key::ArrowLeft) && g.pick > 0 {
+            g.pick -= 1;
+        }
+        if take(ctx, false, false, Key::Enter) {
+            let a = g.options[g.pick].clone();
+            c.review_install(a);
+        }
+        return;
+    }
+    let app = c.apps.selected_app(&c.store, sel).cloned();
+    if take(ctx, false, false, Key::Enter) && app.is_some() {
+        c.pane = Pane::Details;
+    }
+    if take(ctx, false, false, Key::Tab) {
+        if let Some(a) = &app {
+            if !c.marks.remove(&a.key) {
+                c.marks.insert(a.key.clone());
+            }
+            let n = c.apps.items.len();
+            c.sel = (sel + 1).min(n.saturating_sub(1));
+        }
+    }
+    if take(ctx, false, false, Key::Delete) || take(ctx, false, true, Key::Backspace) {
+        let list: Vec<App> =
+            if c.marks.is_empty() { app.clone().into_iter().collect() } else { c.store.apps.iter().filter(|a| c.marks.contains(&a.key)).cloned().collect() };
+        c.review_remove(list);
+    }
+    if take(ctx, true, true, Key::U) {
+        let ups = c.store.updates.updates.clone();
+        c.review_update(ups);
+    } else if take(ctx, true, false, Key::U) {
+        let ups: Vec<Update> = if c.marks.is_empty() {
+            app.as_ref().and_then(|a| c.store.update_for(a).cloned()).into_iter().collect()
+        } else {
+            c.store.apps.iter().filter(|a| c.marks.contains(&a.key)).filter_map(|a| c.store.update_for(a).cloned()).collect()
+        };
+        if ups.is_empty() {
+            c.toast("No update for this app.", Tone::Neutral);
+        }
+        c.review_update(ups);
+    }
+    if take(ctx, true, false, Key::O) {
+        if let Some(a) = &app {
+            open_app(c, a);
+        }
+    }
+    if take(ctx, true, false, Key::F) && matches!(c.pane, Pane::Details) {
+        c.apps.show_files = !c.apps.show_files;
+    }
+}
+
+pub fn update_keys(c: &mut ControlUi, ctx: &egui::Context) {
+    if take(ctx, true, true, Key::U) {
+        let ups = c.store.updates.updates.clone();
+        c.review_update(ups);
+    }
+    if take(ctx, false, false, Key::Enter) || take(ctx, true, false, Key::U) {
+        if let Some(u) = c.store.updates.updates.get(c.sel).cloned() {
+            c.review_update(vec![u]);
+        }
+    }
+}
+
+/// Ctrl+O: the app's launcher (or its bundle/exe).
+fn open_app(c: &mut ControlUi, a: &App) {
+    let r = a.records.iter().find_map(|r| r.launcher.clone().map(|l| (l, r)));
+    let res = match r {
+        Some((l, _)) if l.ends_with(".desktop") => {
+            let id = std::path::Path::new(&l).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            arcade_link::process::command("gtk-launch").arg(id).spawn().map(drop).or_else(|_| open::that_detached(&l))
+        }
+        Some((l, _)) => open::that_detached(&l),
+        None => match a.records.iter().find_map(|r| r.install_path.clone()) {
+            Some(p) => open::that_detached(p),
+            None => Err(std::io::Error::other("no launcher")),
+        },
+    };
+    match res {
+        Ok(()) => c.close = true,
+        Err(_) => c.toast(&format!("Couldn't open {}. It has no launcher Control knows about.", a.name), Tone::Warn),
+    }
+}
+
+/// The full app's Installed head: totals and the source-size stacked bar.
+pub fn installed_head(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    let p = kit.palette;
+    let mut by: BTreeMap<SourceId, (usize, u64)> = BTreeMap::new();
+    for a in c.store.apps.iter().filter(|a| c.show_all || (a.kind == Kind::App && !a.protected)) {
+        let e = by.entry(a.primary().source).or_default();
+        e.0 += 1;
+        e.1 += a.size().unwrap_or(0);
+    }
+    let total: u64 = by.values().map(|v| v.1).sum();
+    let count: usize = by.values().map(|v| v.0).sum();
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        ui.add_space(20.0);
+        ui.label(egui::RichText::new("Installed").font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)).color(colour(p.text)));
+        ui.label(egui::RichText::new(format!("{count} apps · {}", fsize(total))).size(12.5).color(colour(p.muted)));
+    });
+    ui.add_space(6.0);
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
+    let bar = Rect::from_min_max(egui::pos2(r.left() + 20.0, r.top()), egui::pos2(r.right() - 20.0, r.bottom()));
+    ui.painter().rect_filled(bar, 4.0, colour(p.sunken));
+    let mut x = bar.left();
+    let mut parts: Vec<(SourceId, (usize, u64))> = by.into_iter().collect();
+    parts.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
+    for (s, (_, sz)) in &parts {
+        if total == 0 {
+            break;
+        }
+        let w = bar.width() * (*sz as f32 / total as f32);
+        ui.painter().rect_filled(Rect::from_min_size(egui::pos2(x, bar.top()), Vec2::new(w, bar.height())), 0.0, widgets::source_colour(*s));
+        x += w;
+    }
+    ui.add_space(4.0);
+    egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 0, bottom: 0 }).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (s, (n, sz)) in parts.iter().take(8) {
+                // One allocation per entry, so the wrapped layout moves whole entries to the next line.
+                let galley = ui.painter().layout_no_wrap(format!("{} {n} · {}", s.label(), fsize(*sz)), egui::FontId::proportional(11.5), colour(p.muted));
+                let (r, _) = ui.allocate_exact_size(Vec2::new(12.0 + galley.size().x, galley.size().y.max(14.0)), Sense::hover());
+                ui.painter().circle_filled(egui::pos2(r.left() + 4.0, r.center().y), 3.5, widgets::source_colour(*s));
+                ui.painter().galley(egui::pos2(r.left() + 12.0, r.center().y - galley.size().y / 2.0), galley, colour(p.muted));
+                ui.add_space(6.0);
+            }
+        })
+    });
+    ui.add_space(6.0);
+    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), egui::Stroke::new(1.0, colour(p.line)));
+}
+
+/// The two panes: list left, details/review right.
+pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    let full = ui.available_rect_before_wrap();
+    let list_w = if c.shape == Shape::Full { (full.width() * 0.52).max(380.0) } else { 470.0 };
+    let left = Rect::from_min_max(full.min, egui::pos2(full.left() + list_w, full.bottom()));
+    let right = Rect::from_min_max(egui::pos2(left.right(), full.top()), full.max);
+    ui.painter().vline(left.right(), full.y_range(), egui::Stroke::new(1.0, colour(kit.palette.line)));
+    let mut lu = ui.new_child(egui::UiBuilder::new().max_rect(left.shrink2(Vec2::new(6.0, 4.0))));
+    list(c, &mut lu, kit);
+    let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(right.shrink2(Vec2::new(18.0, 14.0))));
+    right_pane(c, &mut ru, kit);
+}
+
+fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    let p = kit.palette;
+    if c.apps.items.is_empty() {
+        ui.add_space(40.0);
+        if c.store.apps.is_empty() && c.store.scanning > 0 {
+            for _ in 0..6 {
+                kit.skeleton_row(ui);
+            }
+        } else if c.apps.searching() {
+            ui.vertical_centered(|ui| {
+                ui.spinner();
+                ui.label(egui::RichText::new("Searching sources…").color(colour(p.muted)));
+            });
+        } else {
+            let msg = if c.query.is_empty() {
+                "Type to find an app to install."
+            } else {
+                "No apps match. Check the spelling, or press Ctrl+H to include system packages."
+            };
+            kit.empty_state(ui, "search", "Nothing here", msg, |_| ());
+        }
+        return;
+    }
+    let rows = c.apps.items.len();
+    let mut clicked = None;
+    let mut dbl = None;
+    let first_avail = c.apps.items.iter().position(|i| matches!(i, Item::Available(_)));
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 52.0, rows, |ui, range| {
+        for i in range {
+            if first_avail == Some(i) {
+                widgets::caption(ui, kit, "Available");
+            }
+            let r = match &c.apps.items[i] {
+                Item::Installed(ix) => {
+                    let a = &c.store.apps[*ix];
+                    let src = a.primary().source;
+                    let up = c.store.update_for(a);
+                    let running = c.procs.running(&a.key);
+                    let badge = if a.protected { Some(("System", Tone::Warn)) } else { None };
+                    let extra = if a.records.len() > 1 { format!(" +{}", a.records.len() - 1) } else { String::new() };
+                    let chip_label = format!("{}{extra}", src.label());
+                    widgets::row(
+                        ui,
+                        kit,
+                        &Row {
+                            title: &a.name,
+                            subtitle: if a.description.is_empty() { a.version() } else { &a.description },
+                            badge,
+                            chip: Some((widgets::source_colour(src), &chip_label)),
+                            right: a.size().map(fsize).unwrap_or_default(),
+                            right_prefix: up.map(|u| (format!("⟳ {} · ", u.to), colour(kit.ink.accent))),
+                            running,
+                            selected: i == c.sel,
+                            marked: c.marks.contains(&a.key),
+                            progress: None,
+                        },
+                        52.0,
+                    )
+                }
+                Item::Available(gx) => {
+                    let g = &c.apps.avail[*gx];
+                    let o = &g.options[g.pick];
+                    let label = if g.options.len() > 1 {
+                        format!("‹ {} › {}/{}", o.source.label(), g.pick + 1, g.options.len())
+                    } else {
+                        o.source.label().to_string()
+                    };
+                    widgets::row(
+                        ui,
+                        kit,
+                        &Row {
+                            title: &g.name,
+                            subtitle: &o.description,
+                            badge: Some(("Available", Tone::Accent)),
+                            chip: Some((widgets::source_colour(o.source), &label)),
+                            right: if o.version.is_empty() { o.size.map(fsize).unwrap_or_default() } else { o.version.clone() },
+                            right_prefix: None,
+                            running: false,
+                            selected: i == c.sel,
+                            marked: false,
+                            progress: None,
+                        },
+                        52.0,
+                    )
+                }
+            };
+            if r.clicked() {
+                clicked = Some(i);
+            }
+            if r.double_clicked() {
+                dbl = Some(i);
+            }
+            if i == c.sel && c.apps.detail_for.as_ref().is_none_or(|(k, _)| k != &format!("{i}")) {
+                r.scroll_to_me(None);
+            }
+        }
+    });
+    if let Some(i) = clicked {
+        c.sel = i;
+        if matches!(c.pane, Pane::Review(_)) {
+            c.pane = Pane::Live;
+        }
+    }
+    if dbl.is_some() {
+        c.pane = Pane::Details;
+    }
+    if !c.apps.search_errs.is_empty() && !c.query.is_empty() {
+        ui.label(egui::RichText::new(format!("Some sources didn't answer: {}", c.apps.search_errs.join("; "))).size(11.5).color(colour(kit.ink.warn)));
+    }
+}
+
+fn right_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    if let Pane::Log(id) = c.pane {
+        log_pane(c, ui, kit, id);
+        return;
+    }
+    if matches!(c.pane, Pane::Review(_)) {
+        review_pane(c, ui, kit);
+        return;
+    }
+    if let Some(g) = c.apps.selected_available(c.sel) {
+        available_pane(ui, kit, g);
+        return;
+    }
+    let Some(app) = c.apps.selected_app(&c.store, c.sel).cloned() else {
+        return;
+    };
+    // Details load after the selection rests for 150 ms.
+    let k = app.key.clone();
+    match &c.apps.detail_for {
+        Some((dk, at)) if dk == &k => {
+            if at.elapsed() >= Duration::from_millis(150) {
+                c.store.load_details(&app);
+            } else {
+                ui.ctx().request_repaint_after(Duration::from_millis(160));
+            }
+        }
+        _ => c.apps.detail_for = Some((k, Instant::now())),
+    }
+    c.pages.want_for_details(&c.store);
+    details_pane(c, ui, kit, &app);
+}
+
+pub fn head(ui: &mut Ui, kit: &Kit, name: &str, sub: &str) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+        widgets::letter_tile(ui, r, name, 44.0);
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new(name).font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)).color(colour(kit.palette.text)));
+            ui.label(egui::RichText::new(sub).size(12.5).color(colour(kit.palette.muted)));
+        });
+    });
+}
+
+fn available_pane(ui: &mut Ui, kit: &Kit, g: &AvailGroup) {
+    let o = &g.options[g.pick];
+    head(ui, kit, &g.name, &format!("{} · {}", o.source.label(), o.version));
+    ui.add_space(10.0);
+    if !o.description.is_empty() {
+        ui.label(egui::RichText::new(&o.description).size(13.0));
+        ui.add_space(8.0);
+    }
+    widgets::caption(ui, kit, "Sources (← → to pick)");
+    for (i, s) in g.options.iter().enumerate() {
+        ui.horizontal(|ui| {
+            let (d, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+            ui.painter().circle_filled(d.center(), 3.5, widgets::source_colour(s.source));
+            let t = format!("{} {}", s.source.label(), s.version);
+            let rt = egui::RichText::new(t).size(12.5);
+            ui.label(if i == g.pick { rt.strong().color(colour(kit.ink.accent)) } else { rt.color(colour(kit.palette.muted)) });
+            if let Some(sz) = s.size {
+                ui.label(egui::RichText::new(fsize(sz)).size(12.0).color(colour(kit.palette.faint)));
+            }
+        });
+    }
+    ui.add_space(12.0);
+    if o.source == SourceId::Aur {
+        kit.notice(ui, "AUR packages are built from user-submitted scripts. Enter shows the whole PKGBUILD before anything builds.", Tone::Warn);
+    }
+}
+
+fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
+    let p = kit.palette;
+    let rec = app.primary();
+    let sources: Vec<&str> = app.sources().iter().map(|s| s.label()).collect();
+    head(ui, kit, &app.name, &format!("{} · {}", app.version(), sources.join(" + ")));
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        if let Some(mem) = c.procs.app_mem(&app.key) {
+            kit.badge(ui, &format!("Running · {}", fsize(mem)), Tone::Ok);
+        }
+        if let Some(u) = c.store.update_for(app) {
+            kit.badge(ui, &format!("Update {}", u.to), Tone::Accent);
+        }
+        if rec.scope.as_deref() == Some("user") {
+            kit.badge(ui, "User install", Tone::Neutral);
+        }
+        if app.protected {
+            kit.badge(ui, "System package", Tone::Warn);
+        }
+        let problems = c.pages.problems_for(app);
+        if problems > 0 {
+            kit.badge(ui, &format!("{problems} recent problems"), Tone::Danger);
+        }
+    });
+    ui.add_space(8.0);
+    let focused = matches!(c.pane, Pane::Details);
+    egui::ScrollArea::vertical().id_salt("app-details").auto_shrink([false, false]).show(ui, |ui| {
+        if !app.description.is_empty() {
+            ui.label(egui::RichText::new(&app.description).size(13.0).color(colour(p.text)));
+            ui.add_space(6.0);
+        }
+        widgets::field(ui, kit, "Version", app.version(), false);
+        if let Some(s) = app.size() {
+            let data: u64 = match c.store.details.get(&app.key) {
+                Some(Ok(d)) => d.data.iter().map(|x| x.1).sum(),
+                _ => 0,
+            };
+            let t = if data > 0 { format!("{} + {} data", fsize(s), fsize(data)) } else { fsize(s) };
+            widgets::field(ui, kit, "Size", &t, false);
+        }
+        if let Some(t) = rec.installed {
+            widgets::field(ui, kit, "Installed", &super::widgets::date(t * 1000), false);
+        }
+        for r in &app.records {
+            let what = match &r.scope {
+                Some(s) => format!("{} ({s}) · {}", r.source.label(), r.id),
+                None => format!("{} · {}", r.source.label(), r.id),
+            };
+            widgets::field(ui, kit, "Source", &what, false);
+        }
+        if let Some(pb) = &rec.publisher {
+            widgets::field(ui, kit, "Publisher", pb, false);
+        }
+        if let Some(s) = c.pages.starts_at_login(app) {
+            widgets::field(ui, kit, "Starts at login", if s { "Yes" } else { "No" }, false);
+        }
+        match c.store.details.get(&app.key).cloned() {
+            None => {
+                ui.add_space(6.0);
+                kit.skeleton_row(ui);
+            }
+            Some(Err(e)) => {
+                kit.notice(ui, &control_core::text::couldnt("read its details", &e, "Press Ctrl+Enter, then Escape, to try again."), Tone::Warn);
+            }
+            Some(Ok(d)) => {
+                for (k, v) in d.fields.iter().filter(|(_, v)| !v.trim().is_empty()) {
+                    widgets::field(ui, kit, k, v, false);
+                }
+                if !d.depends.is_empty() {
+                    widgets::field(ui, kit, "Depends on", &d.depends.join(", "), false);
+                }
+                if !d.required_by.is_empty() {
+                    widgets::field(ui, kit, "Needed by", &d.required_by.join(", "), false);
+                }
+                if !d.data.is_empty() {
+                    ui.add_space(6.0);
+                    widgets::caption(ui, kit, "Data folders");
+                    for (path, sz) in &d.data {
+                        ui.horizontal(|ui| {
+                            kit.path(ui, &path.display().to_string());
+                            ui.label(egui::RichText::new(fsize(*sz)).size(12.0).color(colour(p.muted)));
+                        });
+                    }
+                }
+                if !d.launchers.is_empty() {
+                    widgets::field(ui, kit, "Launchers", &d.launchers.iter().map(|l| l.display().to_string()).collect::<Vec<_>>().join("\n"), true);
+                }
+                if let Some(u) = &rec.uninstaller {
+                    widgets::field(ui, kit, "Uninstaller", u, true);
+                }
+                if !d.permissions.is_empty() {
+                    ui.add_space(8.0);
+                    widgets::caption(ui, kit, "Permissions");
+                    let flatpak = rec.source == SourceId::Flatpak;
+                    let mut change = None;
+                    for perm in &d.permissions {
+                        let mut on = perm.granted;
+                        if perm.changeable && flatpak {
+                            if kit.switch_row(ui, &mut on, &perm.title, &perm.detail).changed() {
+                                change = Some((perm.id.clone(), on));
+                            }
+                        } else {
+                            kit.row(ui, &perm.title, &perm.detail, |ui| {
+                                kit.badge(ui, if perm.granted { "Allowed" } else { "Off" }, if perm.granted { Tone::Ok } else { Tone::Neutral })
+                            });
+                        }
+                    }
+                    if let Some(n) = &d.permissions_note {
+                        ui.label(egui::RichText::new(n).size(12.0).color(colour(p.muted)));
+                    }
+                    if flatpak {
+                        ui.label(egui::RichText::new("Changes apply the next time the app starts.").size(12.0).color(colour(p.muted)));
+                        if kit.button_state(ui, "Reset permissions", ButtonKind::Ghost, true, false, true).clicked() {
+                            let plan = Plan::new(format!("Reset permissions of {}", app.name))
+                                .step(Step::Run { cmd: control_sources::linux::Flatpak::reset_cmd(&rec.id) });
+                            c.submit(plan);
+                            c.store.details.remove(&app.key);
+                        }
+                    }
+                    if let Some((perm, on)) = change {
+                        if let Some(cmd) = control_sources::linux::Flatpak::permission_cmd(&rec.id, &perm, on) {
+                            let plan = Plan::new(format!("{} {} for {}", if on { "Allow" } else { "Block" }, perm, app.name)).step(Step::Run { cmd });
+                            c.submit(plan);
+                            c.store.details.remove(&app.key);
+                        }
+                    }
+                }
+                if focused && !d.files.is_empty() {
+                    ui.add_space(6.0);
+                    let n = if c.apps.show_files { d.files.len() } else { d.files.len().min(12) };
+                    widgets::caption(ui, kit, &format!("Files ({}){}", d.files.len(), if c.apps.show_files { "" } else { " · Ctrl+F for all" }));
+                    for f in d.files.iter().take(n) {
+                        ui.label(egui::RichText::new(f.display().to_string()).monospace().size(11.5).color(colour(p.muted)));
+                    }
+                }
+            }
+        }
+        // Recent problems (SPEC §4.7) with "Copy for an issue".
+        let lines = c.pages.problem_lines(app);
+        if !lines.is_empty() {
+            ui.add_space(8.0);
+            widgets::caption(ui, kit, "Recent problems");
+            for l in lines.iter().take(5) {
+                ui.label(egui::RichText::new(&l.message).size(12.0).color(colour(kit.ink.danger)));
+            }
+            if kit.button_state(ui, "Copy for an issue", ButtonKind::Ghost, true, false, true).clicked() {
+                let refs: Vec<&control_system::logs::Line> = lines.iter().collect();
+                let text = control_system::logs::for_issue(&app.name, app.version(), control_core::settings::current_os(), &refs);
+                if arboard::Clipboard::new().and_then(|mut cb| cb.set_text(text)).is_ok() {
+                    c.toasts.push(arcade_link::design::egui::components::Toast::copied());
+                }
+            }
+        }
+        if !focused {
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new("Enter for everything about it · Delete to uninstall").size(11.5).color(colour(p.faint)));
+        }
+    });
+}
+
+/// The review replaces the right pane (decision 13).
+pub fn review_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    let p = kit.palette;
+    let Pane::Review(r) = &mut c.pane else { return };
+    let mut confirm = false;
+    let mut cancel = false;
+    let mut toggle_data = false;
+    ui.label(egui::RichText::new(&r.title).font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)).color(colour(p.text)));
+    ui.add_space(6.0);
+    if let ReviewKind::Quit { asked, force, .. } = &r.kind {
+        super::procs::quit_review(ui, kit, *asked, *force);
+        ui.add_space(12.0);
+        kit.dialog_actions(ui, |ui| {
+            if kit.button(ui, if *force { "Force quit ↵" } else { "Quit ↵" }, ButtonKind::Danger).clicked() {
+                confirm = true;
+            }
+            if kit.button(ui, "Cancel Esc", ButtonKind::Default).clicked() {
+                cancel = true;
+            }
+        });
+    } else {
+        match &r.plan {
+            None => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(egui::RichText::new("Checking what this would change (dry run)…").color(colour(p.muted)));
+                });
+            }
+            Some(Err(e)) => {
+                kit.notice(ui, &control_core::text::couldnt("prepare this", e, "Check the message, then try again."), Tone::Danger);
+            }
+            Some(Ok(plan)) => {
+                let plan = plan.clone();
+                egui::ScrollArea::vertical().id_salt("review").max_height(ui.available_height() - 60.0).show(ui, |ui| {
+                    ui.label(egui::RichText::new(&plan.review.method).size(12.5).color(colour(p.muted)));
+                    ui.add_space(8.0);
+                    for w in &plan.review.warnings {
+                        kit.notice(ui, w, Tone::Danger);
+                    }
+                    let fx = &plan.effects;
+                    let list = |ui: &mut Ui, label: &str, items: &[(String, Option<u64>)]| {
+                        if items.is_empty() {
+                            return;
+                        }
+                        widgets::caption(ui, kit, label);
+                        for (n, s) in items {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(n).size(12.5));
+                                if let Some(s) = s {
+                                    ui.label(egui::RichText::new(fsize(*s)).size(12.0).color(colour(p.muted)));
+                                }
+                            });
+                        }
+                        ui.add_space(4.0);
+                    };
+                    list(ui, "Removes", &fx.removes);
+                    list(ui, "Also removes (no longer needed)", &fx.also_removes);
+                    list(ui, "Installs", &fx.installs);
+                    if fx.freed > 0 {
+                        widgets::field(ui, kit, "Frees", &fsize(fx.freed as u64), false);
+                    } else if fx.freed < 0 {
+                        widgets::field(ui, kit, "Uses", &fsize((-fx.freed) as u64), false);
+                    }
+                    if !fx.quits.is_empty() {
+                        widgets::field(ui, kit, "Running", &format!("Quits {} first", fx.quits.join(", ")), false);
+                    }
+                    if let ReviewKind::Remove(_) = r.kind {
+                        ui.add_space(6.0);
+                        let mut d = r.data;
+                        if kit.checkbox(ui, &mut d, "Also remove its data (D)").changed() {
+                            toggle_data = true;
+                        }
+                        for (path, sz) in &fx.data {
+                            ui.horizontal(|ui| {
+                                ui.add_space(26.0);
+                                ui.label(egui::RichText::new(path.display().to_string()).monospace().size(11.5).color(colour(p.muted)));
+                                ui.label(egui::RichText::new(fsize(*sz)).size(11.5).color(colour(p.faint)));
+                            });
+                        }
+                        if r.data {
+                            ui.horizontal(|ui| {
+                                ui.add_space(26.0);
+                                ui.label(egui::RichText::new("Goes to Trash").size(11.5).color(colour(p.faint)));
+                            });
+                        }
+                    }
+                    // AUR first install: the whole PKGBUILD; updates: the diff (decision 19).
+                    if !plan.review.dry_run.is_empty() {
+                        ui.add_space(6.0);
+                        kit.disclosure(ui, "dry-run", "What the package manager said", |ui| {
+                            ui.label(egui::RichText::new(&plan.review.dry_run).monospace().size(11.5));
+                        });
+                    }
+                    for s in &plan.steps {
+                        if let Step::Note { text } = s {
+                            kit.notice(ui, text, Tone::Neutral);
+                        }
+                    }
+                    if let Some(name) = &plan.review.confirm_name {
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(format!("This is part of the system. Type {name} to remove it.")).size(12.5).color(colour(kit.ink.danger)),
+                        );
+                        let resp = kit.text_input(ui, &mut r.typed, name, None);
+                        resp.request_focus();
+                    }
+                });
+                ui.add_space(10.0);
+                let ready = plan.review.confirm_name.as_ref().is_none_or(|n| r.typed.trim() == n);
+                let label = if plan.title.starts_with("Uninstall") || plan.title.starts_with("Remove") {
+                    "Uninstall ↵"
+                } else if plan.title.starts_with("Install") {
+                    "Install ↵"
+                } else {
+                    "Confirm ↵"
+                };
+                let kind = if plan.effects.freed > 0 || !plan.effects.removes.is_empty() { ButtonKind::Danger } else { ButtonKind::Primary };
+                kit.dialog_actions(ui, |ui| {
+                    if kit.button_state(ui, label, kind, ready, false, false).clicked() {
+                        confirm = true;
+                    }
+                    if kit.button(ui, "Cancel Esc", ButtonKind::Default).clicked() {
+                        cancel = true;
+                    }
+                    if kit.button_state(ui, "Copy details", ButtonKind::Ghost, true, false, false).clicked() {
+                        let steps: Vec<String> = plan.steps.iter().map(control_core::jobs::step_label).collect();
+                        let _ = arboard::Clipboard::new()
+                            .and_then(|mut cb| cb.set_text(format!("{}\n{}\n\n{}", plan.title, steps.join("\n"), plan.review.dry_run)));
+                    }
+                });
+            }
+        }
+    }
+    if toggle_data {
+        if let ReviewKind::Remove(apps) = &r.kind {
+            r.data = !r.data;
+            let (tag, apps, d) = (r.tag.clone(), apps.clone(), r.data);
+            r.plan = None;
+            c.store.plan_remove(&tag, &apps, d);
+        }
+    }
+    if confirm {
+        c.confirm();
+    }
+    if cancel {
+        c.pane = Pane::Live;
+    }
+}
+
+pub fn log_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, id: u64) {
+    let Some(j) = c.jobs.iter().find(|j| j.id == id) else {
+        c.pane = Pane::Live;
+        return;
+    };
+    ui.label(egui::RichText::new(&j.title).font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)));
+    ui.label(egui::RichText::new(&j.step).size(12.0).color(colour(kit.palette.muted)));
+    ui.add_space(6.0);
+    egui::Frame::new().fill(colour(kit.palette.sunken)).corner_radius(8.0).inner_margin(10.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("job-log").stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
+            for l in &j.lines {
+                ui.label(egui::RichText::new(l).monospace().size(11.5));
+            }
+        });
+    });
+}
+
+/// Updates page (SPEC §4.2): grouped by source, all ticked, one elevation per family.
+pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    let p = kit.palette;
+    if let Pane::Review(_) | Pane::Log(_) = c.pane {
+        let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap().shrink2(Vec2::new(24.0, 16.0))));
+        if let Pane::Log(id) = c.pane {
+            log_pane(c, &mut ru, kit, id);
+        } else {
+            review_pane(c, &mut ru, kit);
+        }
+        return;
+    }
+    let ups = c.store.updates.updates.clone();
+    ui.add_space(14.0);
+    ui.horizontal(|ui| {
+        ui.add_space(20.0);
+        ui.label(egui::RichText::new("Updates").font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)));
+        let when =
+            if c.store.updates.checked_at > 0 { format!("Checked {}", super::widgets::when(c.store.updates.checked_at)) } else { "Not checked yet".into() };
+        ui.label(egui::RichText::new(when).size(12.0).color(colour(p.muted)));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(20.0);
+            if kit.button_state(ui, "Update all", ButtonKind::Primary, !ups.is_empty(), false, false).clicked() {
+                c.review_update(ups.clone());
+            }
+            if kit.button_state(ui, "Check now", ButtonKind::Default, true, false, false).clicked() {
+                c.store.check_updates();
+                c.toast("Checking for updates…", Tone::Neutral);
+            }
+        });
+    });
+    ui.add_space(8.0);
+    for (s, e) in &c.store.updates.errors {
+        ui.horizontal(|ui| {
+            ui.add_space(20.0);
+            kit.notice(ui, &format!("{}: {e}", s.label()), Tone::Warn);
+        });
+    }
+    if ups.is_empty() {
+        kit.empty_state(ui, "check", "Everything is up to date", "Control checks once a day. Check now looks again.", |_| ());
+        return;
+    }
+    let mut by: BTreeMap<SourceId, Vec<(usize, Update)>> = BTreeMap::new();
+    for (i, u) in ups.into_iter().enumerate() {
+        by.entry(u.source).or_default().push((i, u));
+    }
+    let mut pick = None;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        for (s, list) in by {
+            ui.horizontal(|ui| {
+                ui.add_space(20.0);
+                let (d, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                ui.painter().circle_filled(d.center(), 3.5, widgets::source_colour(s));
+                widgets::caption(ui, kit, &format!("{} · {}", s.label(), list.len()));
+            });
+            for (i, u) in list {
+                let r = widgets::row(
+                    ui,
+                    kit,
+                    &Row {
+                        title: &u.name,
+                        subtitle: &u.id,
+                        badge: None,
+                        chip: None,
+                        right: format!("{} → {}", u.from, u.to),
+                        right_prefix: None,
+                        running: false,
+                        selected: i == c.sel,
+                        marked: false,
+                        progress: None,
+                    },
+                    48.0,
+                );
+                if r.clicked() {
+                    c.sel = i;
+                }
+                if r.double_clicked() {
+                    pick = Some(u.clone());
+                }
+            }
+        }
+    });
+    if let Some(u) = pick {
+        c.review_update(vec![u]);
+    }
+}

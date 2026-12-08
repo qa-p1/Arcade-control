@@ -1,0 +1,182 @@
+//! `config/settings.json` (SPEC §8).
+
+use serde::{Deserialize, Serialize};
+
+use crate::files::Versioned;
+use crate::model::SourceId;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Shortcuts {
+    pub apps: String,
+    pub processes: String,
+}
+
+impl Shortcuts {
+    /// Decision 32.
+    pub fn defaults(os: &str) -> Shortcuts {
+        match os {
+            "windows" => Shortcuts { apps: "Ctrl+Alt+U".into(), processes: "Ctrl+Alt+P".into() },
+            "macos" => Shortcuts { apps: "Ctrl+Alt+U".into(), processes: "Ctrl+Alt+P".into() },
+            _ => Shortcuts { apps: "Super+U".into(), processes: "Shift+Super+U".into() },
+        }
+    }
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Shortcuts::defaults(crate::settings::current_os())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum SnapshotPolicy {
+    /// Before updates that change the kernel or a protected package (default, decision 31).
+    #[default]
+    CoreOnly,
+    Always,
+    Never,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    /// "system", "light" or "dark".
+    pub theme: String,
+    pub shortcuts: Shortcuts,
+    /// Recommended source order for installs (SPEC §4.2).
+    pub source_order: Vec<SourceId>,
+    /// User additions to the protected list.
+    pub protected_add: Vec<String>,
+    /// User removals from the shipped protected list (names exactly as shown).
+    pub protected_remove: Vec<String>,
+    pub snapshots: SnapshotPolicy,
+    /// The daily update check (on, decision 7).
+    pub update_check: bool,
+    /// The one-hour process history sampler (off, decision 30).
+    pub history: bool,
+    /// Keep the window process ready after hiding (risk R1; off by default).
+    pub keep_ready: bool,
+    /// Link "Connect with other Arcade apps".
+    pub link_enabled: bool,
+    /// Storage scans cross filesystem boundaries.
+    pub cross_filesystems: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let os = current_os();
+        Settings {
+            theme: "system".into(),
+            shortcuts: Shortcuts::defaults(os),
+            source_order: SourceId::for_os(os).to_vec(),
+            protected_add: Vec::new(),
+            protected_remove: Vec::new(),
+            snapshots: SnapshotPolicy::CoreOnly,
+            update_check: true,
+            history: false,
+            keep_ready: false,
+            link_enabled: true,
+            cross_filesystems: false,
+        }
+    }
+}
+
+impl Versioned for Settings {
+    const SCHEMA: u32 = 1;
+}
+
+impl Settings {
+    /// Rank of a source for "Available" ordering (lower first).
+    pub fn source_rank(&self, s: SourceId) -> usize {
+        self.source_order.iter().position(|x| *x == s).unwrap_or(usize::MAX)
+    }
+
+    /// Portable fields for `app.settings.export` (no device paths, no history).
+    pub fn portable(&self) -> serde_json::Value {
+        serde_json::json!({
+            "schema": Self::SCHEMA,
+            "theme": self.theme,
+            "shortcuts": self.shortcuts,
+            "sourceOrder": self.source_order,
+            "protectedAdd": self.protected_add,
+            "protectedRemove": self.protected_remove,
+            "snapshots": self.snapshots,
+            "updateCheck": self.update_check,
+        })
+    }
+
+    /// Applies an imported portable document, validating it first.
+    pub fn import(&mut self, v: &serde_json::Value) -> Result<(), String> {
+        if v.get("schema").and_then(|s| s.as_u64()) != Some(Self::SCHEMA as u64) {
+            return Err("not an Arcade Control settings export (schema 1)".into());
+        }
+        let mut next = self.clone();
+        if let Some(t) = v.get("theme").and_then(|t| t.as_str()) {
+            if !["system", "light", "dark"].contains(&t) {
+                return Err(format!("unknown theme {t:?}"));
+            }
+            next.theme = t.into();
+        }
+        if let Some(s) = v.get("shortcuts") {
+            next.shortcuts = serde_json::from_value(s.clone()).map_err(|e| e.to_string())?;
+        }
+        if let Some(s) = v.get("sourceOrder") {
+            next.source_order = serde_json::from_value(s.clone()).map_err(|e| e.to_string())?;
+        }
+        for (k, field) in [("protectedAdd", &mut next.protected_add), ("protectedRemove", &mut next.protected_remove)] {
+            if let Some(s) = v.get(k) {
+                *field = serde_json::from_value(s.clone()).map_err(|e| e.to_string())?;
+            }
+        }
+        if let Some(s) = v.get("snapshots") {
+            next.snapshots = serde_json::from_value(s.clone()).map_err(|e| e.to_string())?;
+        }
+        if let Some(b) = v.get("updateCheck").and_then(|b| b.as_bool()) {
+            next.update_check = b;
+        }
+        *self = next;
+        Ok(())
+    }
+}
+
+pub fn current_os() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_per_os() {
+        assert_eq!(Shortcuts::defaults("linux").apps, "Super+U");
+        assert_eq!(Shortcuts::defaults("windows").processes, "Ctrl+Alt+P");
+        let s = Settings::default();
+        assert!(s.update_check && !s.history && !s.keep_ready);
+        assert!(s.source_rank(SourceId::Arcade) < usize::MAX);
+    }
+
+    #[test]
+    fn export_import() {
+        let mut a = Settings::default();
+        a.theme = "dark".into();
+        a.protected_add = vec!["my-kernel".into()];
+        let v = a.portable();
+        let mut b = Settings::default();
+        b.import(&v).unwrap();
+        assert_eq!(b.theme, "dark");
+        assert_eq!(b.protected_add, vec!["my-kernel".to_string()]);
+        let mut c = Settings::default();
+        assert!(c.import(&serde_json::json!({"schema": 1, "theme": "neon"})).is_err());
+        assert_eq!(c, Settings::default(), "a failed import changes nothing");
+        assert!(c.import(&serde_json::json!({"theme": "dark"})).is_err());
+    }
+}

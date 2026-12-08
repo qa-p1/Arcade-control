@@ -1,0 +1,20 @@
+[package]
+name = "control-storage"
+description = "Arcade Control storage: drives, a parallel folder scanner with a cache, and cleanup finders"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+control-core.workspace = true
+control-sources = { path = "../control-sources", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+rayon = "1"
+sysinfo = { version = "0.37", default-features = false, features = ["disk"] }
+
+[lints]
+workspace = true

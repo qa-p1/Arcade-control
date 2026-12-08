@@ -1,0 +1,56 @@
+[package]
+name = "arcade-control"
+description = "One place to see and change what's on your computer: apps, processes, startup, storage and logs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "arcade_control"
+path = "src/lib.rs"
+
+[[bin]]
+name = "arcade-control"
+path = "src/main.rs"
+
+[features]
+default = ["net"]
+# Off only for local cross-target checks (see control-sources).
+net = ["control-sources/net"]
+
+[dependencies]
+control-core.workspace = true
+control-sources = { path = "../control-sources", default-features = false }
+control-monitor.workspace = true
+control-system.workspace = true
+control-storage.workspace = true
+control-elevate.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+interprocess = "2.4"
+getrandom = "0.4"
+arcade-link = { workspace = true, features = ["design-egui", "install"] }
+eframe = { version = "0.33", default-features = false, features = ["glow", "x11", "wayland", "default_fonts", "accesskit"] }
+trash = "5"
+open = "5"
+notify-rust = "=4.17.0"
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+
+[target.'cfg(not(windows))'.dependencies]
+global-hotkey = "0.8"
+
+# The keeper's windowless run loop for Carbon hotkeys (eframe doesn't re-export winit).
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true

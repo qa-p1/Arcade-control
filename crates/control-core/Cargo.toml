@@ -1,0 +1,18 @@
+[package]
+name = "control-core"
+description = "Arcade Control's model: records, merging, plans, jobs, activity, settings and the protected list (no UI, no OS calls)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

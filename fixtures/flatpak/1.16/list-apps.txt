@@ -1,0 +1,2 @@
+com.discordapp.Discord	Discord	0.0.112	stable	user	flathub	350.2 MB	Messaging, voice and video client
+org.gnome.Loupe	Loupe	49.0	stable	system	flathub	4.7 MB	View images

@@ -1,0 +1,345 @@
+//! Arcade Control's entry point: one-shot CLI modes, and the on-demand window
+//! process (SPEC §9): it starts on a shortcut, shows its window, and exits when
+//! the window closes and no job is running.
+
+use std::cell::RefCell;
+use std::process::ExitCode;
+use std::rc::Rc;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use arcade_control::cli::{self, Cmd};
+use arcade_control::link::{ControlHandler, UiCmd};
+use arcade_control::store::Store;
+use arcade_control::ui::{ControlUi, Window, FULL, POPUP};
+use arcade_control::{handoff, hotkey, installer, link, ID, NAME, VERSION};
+use arcade_link::runtime;
+use arcade_link::server::{Server, ServerConfig};
+use arcade_link::{Locations, PeerInfo};
+use eframe::egui;
+
+fn code(c: i32) -> ExitCode {
+    ExitCode::from(u8::try_from(c).unwrap_or(1))
+}
+
+fn status() -> ExitCode {
+    let running = handoff::running();
+    let s: control_core::cache::UpdatesFile = control_core::files::load(&arcade_control::dirs().updates()).into_inner();
+    let ui = if running { handoff::send(&["--status".to_string()]).unwrap_or(serde_json::Value::Null) } else { serde_json::Value::Null };
+    println!(
+        "{}",
+        serde_json::json!({"app": ID, "version": VERSION, "running": running, "onDemand": true, "lifetime": "on-demand", "updates": s.count, "ui": ui})
+    );
+    if running {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(3)
+    }
+}
+
+fn check_updates() -> ExitCode {
+    let cx = control_sources::ScanCx::system();
+    let f = arcade_control::store::check_updates(&cx);
+    let _ = control_core::files::save(&arcade_control::dirs().updates(), &f);
+    println!("{}", serde_json::json!({"count": f.count, "errors": f.errors.len()}));
+    ExitCode::SUCCESS
+}
+
+fn main() -> ExitCode {
+    let started = Instant::now();
+    runtime::cap_malloc_arenas();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = match cli::parse(&args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("arcade-control: {e}\n\n{}", cli::USAGE);
+            return ExitCode::from(2);
+        }
+    };
+    match cmd {
+        Cmd::Help => {
+            println!("{}", cli::USAGE);
+            ExitCode::SUCCESS
+        }
+        Cmd::Version => {
+            println!("{NAME} {VERSION}");
+            ExitCode::SUCCESS
+        }
+        Cmd::Manifest => {
+            println!("{}", link::document().to_json());
+            ExitCode::SUCCESS
+        }
+        Cmd::Status => status(),
+        Cmd::Invoke => code(arcade_link::oneshot::serve(&ControlHandler { ui: None, wake: None })),
+        #[cfg(windows)]
+        Cmd::Elevated(plan) => code(control_elevate::run::serve_elevated(&plan)),
+        #[cfg(not(windows))]
+        Cmd::Elevated(_) => {
+            eprintln!("arcade-control: --elevated is the Windows elevated side of a job");
+            ExitCode::from(2)
+        }
+        Cmd::CheckUpdates => check_updates(),
+        Cmd::History => {
+            if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
+                return code(c);
+            }
+            match arcade_control::history::run() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("arcade-control: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Cmd::Keeper => {
+            if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
+                return code(c);
+            }
+            let s: control_core::settings::Settings = control_core::files::load(&arcade_control::dirs().settings()).into_inner();
+            match hotkey::keeper(&s.shortcuts) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("arcade-control: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Cmd::Install | Cmd::Uninstall { .. } | Cmd::Repair | Cmd::IntegrationStatus => code(installer::command(&cmd)),
+        Cmd::Quit => {
+            if handoff::running() {
+                code(i32::from(handoff::send(&args).is_err()))
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Cmd::Show { .. } | Cmd::Toggle(_) | Cmd::Serve => {
+            if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
+                return code(c);
+            }
+            window(cmd, &args, started)
+        }
+    }
+}
+
+/// Wakes the UI: a repaint when a window is open, the condvar when headless.
+struct Waker {
+    ctx: Mutex<Option<egui::Context>>,
+    flag: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl Waker {
+    fn wake(&self) {
+        if let Ok(c) = self.ctx.lock() {
+            if let Some(c) = c.as_ref() {
+                c.request_repaint();
+            }
+        }
+        if let Ok(mut f) = self.flag.lock() {
+            *f = true;
+            self.cv.notify_all();
+        }
+    }
+
+    fn wait(&self, d: Duration) {
+        let Ok(mut f) = self.flag.lock() else { return };
+        if !*f {
+            f = self.cv.wait_timeout(f, d).map(|r| r.0).unwrap_or_else(|e| e.into_inner().0);
+        }
+        *f = false;
+    }
+}
+
+/// How long `--serve` waits for a peer's first command before exiting.
+const SERVE_IDLE: Duration = Duration::from_secs(20);
+
+fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
+    runtime::install_crash_reports(NAME, VERSION, runtime::crash_dir(ID));
+    let instance = match handoff::acquire() {
+        Ok(Some(l)) => l,
+        _ if cmd == Cmd::Serve => return ExitCode::SUCCESS, // already running and serving
+        _ => {
+            // RT-1: the running one takes our command line.
+            let a = if args.is_empty() { vec!["--show".to_string()] } else { args.to_vec() };
+            return match handoff::send(&a) {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("arcade-control: Couldn't reach the running Arcade Control: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+    };
+    let waker = Arc::new(Waker { ctx: Mutex::new(None), flag: Mutex::new(false), cv: Condvar::new() });
+    let wake: Arc<dyn Fn() + Send + Sync> = {
+        let w = waker.clone();
+        Arc::new(move || w.wake())
+    };
+    let dirs = arcade_control::dirs();
+    let store = Store::new(control_sources::ScanCx::system(), dirs, wake.clone());
+    let link_on = store.settings.link_enabled;
+    let keep_ready = store.settings.keep_ready;
+    let theme = store.settings.theme.clone();
+    let (ui_tx, ui_rx) = channel::<UiCmd>();
+    let loc = Locations::discover();
+    let ui_status: Arc<Mutex<serde_json::Value>> = Arc::new(Mutex::new(serde_json::json!({"visible": false})));
+    // RT-1 hand-off: Control's own channel, on whatever the Link switch says.
+    {
+        let tx = Mutex::new(ui_tx.clone());
+        let wake = wake.clone();
+        let status = ui_status.clone();
+        let handler: handoff::Handler = Arc::new(move |args: Vec<String>| {
+            if args == ["--status"] {
+                return Ok(status.lock().map(|g| g.clone()).unwrap_or_default());
+            }
+            let c = link::window_command(&args)?;
+            tx.lock().map_err(|_| "ui".to_string())?.send(c).map_err(|_| "the window closed".to_string())?;
+            wake();
+            Ok(serde_json::Value::Null)
+        });
+        if let Err(e) = handoff::serve(&instance, handler) {
+            eprintln!("arcade-control: Couldn't listen for a second start: {e}");
+        }
+    }
+    let server = if link_on {
+        let _ = link::write_document();
+        let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()) });
+        Server::start(ServerConfig { app: PeerInfo { id: ID.into(), version: VERSION.into() }, locations: loc }, handler).ok().map(Arc::new)
+    } else {
+        drop(ui_tx);
+        None
+    };
+    let emit: Option<arcade_control::ui::Emit> =
+        server.clone().map(|s| Arc::new(move |e: &str, d: serde_json::Value| s.publish_event(e, d)) as arcade_control::ui::Emit);
+    let (queue, job_events) = control_core::jobs::Queue::start(Arc::new(arcade_control::exec::Exec { cx: store.cx.clone() }), wake.clone());
+    let mut ui = ControlUi::new(store, queue, job_events, ui_rx, emit);
+    ui.status = ui_status.clone();
+    let serve = cmd == Cmd::Serve;
+    let first = match cmd {
+        Cmd::Toggle(p) => UiCmd::Toggle(p),
+        Cmd::Show { page, query, path } => UiCmd::Show { page, query, path },
+        _ => UiCmd::Show { page: None, query: None, path: None },
+    };
+    // --serve (Link's launch.background): no window until a peer asks for one.
+    let mut idle_until = serve.then(|| Instant::now() + SERVE_IDLE);
+    if serve {
+        if server.is_none() {
+            return ExitCode::SUCCESS;
+        }
+    } else if args.is_empty() {
+        // No arguments: the full app.
+        ui.command(UiCmd::Show { page: Some("updates".into()), query: None, path: None });
+        ui.go(arcade_control::ui::Page::Installed);
+    } else {
+        ui.command(first);
+    }
+    // Tests and screenshots open from a fixture cache only (no rescan, no network).
+    let frozen = std::env::var_os("ARCADE_CONTROL_NO_SCAN").is_some();
+    if !frozen && ui.store.settings.update_check && ui.store.updates.checked_at == 0 {
+        ui.store.check_updates();
+    }
+    let slot = Rc::new(RefCell::new(Some(ui)));
+    let mut opened = started;
+    let mut skip_window = serve;
+    loop {
+        if !skip_window {
+            {
+                let mut b = slot.borrow_mut();
+                let u = b.as_mut().expect("ui");
+                u.close = false;
+                u.opened_at = Some(opened);
+                u.first_paint = None;
+                u.trimmed = false;
+                u.placed = false;
+                // Open from the cache, refresh behind it.
+                if !frozen && u.store.scanning == 0 {
+                    u.store.rescan(&[]);
+                }
+            }
+            let shape = slot.borrow().as_ref().map(|u| u.shape).unwrap_or(arcade_control::ui::Shape::Full);
+            let size = if shape == arcade_control::ui::Shape::Full { FULL } else { POPUP };
+            let mut vp = egui::ViewportBuilder::default()
+                .with_app_id(arcade_control::DESKTOP_ID)
+                .with_title(arcade_control::ui::title_of(shape))
+                .with_inner_size(size)
+                .with_decorations(size == FULL)
+                .with_resizable(size == FULL);
+            if let Ok(icon) = eframe::icon_data::from_png_bytes(installer::icon_png(256)) {
+                vp = vp.with_icon(Arc::new(icon));
+            }
+            let options = eframe::NativeOptions { viewport: vp, run_and_return: true, ..Default::default() };
+            let (s2, w2, t2) = (slot.clone(), waker.clone(), theme.clone());
+            let r = eframe::run_native(
+                NAME,
+                options,
+                Box::new(move |cc| {
+                    arcade_link::design::egui::install_inter(&cc.egui_ctx);
+                    arcade_control::theme::apply(&cc.egui_ctx, &t2);
+                    if let Ok(mut c) = w2.ctx.lock() {
+                        *c = Some(cc.egui_ctx.clone());
+                    }
+                    runtime::trim();
+                    let ui = s2.borrow_mut().take();
+                    Ok(Box::new(Window { slot: s2.clone(), ui }))
+                }),
+            );
+            if let Ok(mut c) = waker.ctx.lock() {
+                *c = None;
+            }
+            if let Err(e) = r {
+                eprintln!("arcade-control: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        skip_window = false;
+        let mut b = slot.borrow_mut();
+        let Some(u) = b.as_mut() else { return ExitCode::SUCCESS };
+        if std::env::var_os("ARCADE_CONTROL_TIMING").is_some() {
+            if let Some(fp) = u.first_paint {
+                eprintln!("arcade-control: first paint {} ms", fp.as_millis());
+            }
+        }
+        let st = u.status_json(false);
+        if let Ok(mut g) = u.status.lock() {
+            *g = st;
+        }
+        // Hidden: stop sampling and give memory back (Link W0/W3b) before waiting.
+        u.procs.stop();
+        runtime::trim();
+        if keep_ready {
+            runtime::page_out_hidden();
+        }
+        // Headless: jobs keep running (decision 14); a hand-off reopens the window.
+        let reopen = loop {
+            if u.quit {
+                break false;
+            }
+            let mut again = false;
+            for c in u.pump() {
+                if u.command(c) {
+                    again = true;
+                }
+            }
+            if u.quit {
+                break false;
+            }
+            if again {
+                break true;
+            }
+            if u.running_jobs() == 0 && !keep_ready && idle_until.is_none_or(|d| Instant::now() >= d) {
+                break false;
+            }
+            waker.wait(Duration::from_millis(500));
+        };
+        if !reopen {
+            // Let the last job's activity entry and Link event go out.
+            let _ = u.pump();
+            drop(b);
+            drop(server);
+            return ExitCode::SUCCESS;
+        }
+        idle_until = None;
+        opened = Instant::now();
+    }
+}

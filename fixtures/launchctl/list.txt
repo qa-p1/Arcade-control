@@ -1,0 +1,5 @@
+PID	Status	Label
+812	0	com.hnc.Discord.helper
+-	0	com.vendor.updater
+-	78	com.vendor.broken
+402	0	com.apple.Finder

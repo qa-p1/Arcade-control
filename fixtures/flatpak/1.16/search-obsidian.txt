@@ -1,0 +1,2 @@
+Obsidian	Markdown-based knowledge base	md.obsidian.Obsidian	1.10.6	stable	flathub
+Obsidian Icon Theme	An icon theme	com.example.Icons	1.0	stable	flathub

@@ -1,0 +1,5 @@
+# Every program Control starts goes through arcade_link::process::command, which never opens a console window on
+# Windows (PLAN §0.7).
+disallowed-methods = [
+  { path = "std::process::Command::new", reason = "use arcade_link::process::command, which never opens a console window on Windows" },
+]

@@ -1,0 +1,159 @@
+name: Gates
+
+# Every exit gate, run against the published files of a release candidate and never against a local build. Run it
+# on the rc tag ("Use workflow from: v1.0.0-rc.N") once "Release" has published that rc. Run "Promote" only after a
+# green run on the rc it promotes.
+#
+# Control has no stable release yet, so Link's app-gates.yml (which needs a previous stable release for its upgrade,
+# N-1 and delta jobs) can't run for 1.0. This workflow runs the same gates itself:
+#   - the published files and their checksums;
+#   - conformance;
+#   - install, repair and uninstall from the published installers on all three OSes;
+#   - the upgrade path from an earlier rc (`previous`), on Linux and Windows;
+#   - the budgets;
+#   - the desktop suites.
+# From 1.0.1 on, use app-gates.yml with previous = the last stable release.
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: An earlier release candidate to upgrade from (e.g. v1.0.0-rc.1); empty skips the upgrade gate
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-gates-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  LINK_REF: v1.3.1
+
+jobs:
+  published:
+    name: Published files (SHA256SUMS, test-channel manifest, prerelease)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download and check the rc (and the earlier rc)
+        timeout-minutes: 10
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          [[ "$GITHUB_REF" == refs/tags/* && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]] \
+            || { echo "::error::run the gates on an rc tag (got $GITHUB_REF)"; exit 1; }
+          check() {  # check TAG DIR
+            for i in 1 2 3; do gh release download "$1" --repo "$GITHUB_REPOSITORY" --dir "$2" --clobber && break; sleep 15; done
+            [ "$(gh release view "$1" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true ] \
+              || { echo "::error::$1 is not a prerelease"; exit 1; }
+            (cd "$2" && sha256sum -c SHA256SUMS.txt)
+            python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); c=m.get("channel"); assert c=="test", c' "$2/manifest.json"
+            ls -la "$2"
+          }
+          check "$tag" rc
+          if [ -n "$PREVIOUS" ]; then check "$PREVIOUS" previous; fi
+          mkdir -p appimage && cp rc/*.AppImage appimage/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: gate-rc, path: rc/*, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: gate-appimage, path: appimage/*.AppImage, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.previous != ''
+        with: { name: gate-previous, path: previous/*, if-no-files-found: error }
+
+  linux:
+    name: Linux (published AppImage)
+    needs: published
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: gate-rc, path: rc }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.previous != ''
+        with: { name: gate-previous, path: previous }
+      - name: Packages
+        timeout-minutes: 15
+        run: sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y libfuse2 xvfb xdotool dbus libxkbcommon-x11-0
+      - name: Install, files, timer, manifest, repair and uninstall from the published AppImage
+        timeout-minutes: 10
+        run: |
+          chmod +x rc/*.AppImage
+          git -c advice.detachedHead=false clone -q --depth 1 --branch "$LINK_REF" https://github.com/qa-p1/Arcade-Link "$RUNNER_TEMP/link"
+          python3 "$RUNNER_TEMP/link/tools/e2e.py" run -- python3 scripts/verify-appimage.py rc/*.AppImage
+      - name: Upgrade from the earlier rc with user data
+        if: inputs.previous != ''
+        timeout-minutes: 10
+        run: |
+          chmod +x previous/*.AppImage
+          python3 "$RUNNER_TEMP/link/tools/e2e.py" run -- python3 scripts/check-upgrade.py previous/*.AppImage rc/*.AppImage
+      - name: Notices match the published AppImage
+        run: python3 scripts/notices.py --check-appimage rc/*.AppImage
+      - name: Budgets of the published AppImage (Xvfb, llvmpipe)
+        timeout-minutes: 10
+        run: |
+          Xvfb :99 -screen 0 1920x1080x24 & sleep 2
+          cd rc && ./*.AppImage --appimage-extract >/dev/null && cd ..
+          DISPLAY=:99 python3 scripts/budgets.py rc/squashfs-root/usr/bin/arcade-control | tee -a "$GITHUB_STEP_SUMMARY"
+
+  conformance:
+    needs: published
+    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.1
+    with:
+      artifact: gate-appimage
+      link-ref: v1.3.1
+
+  windows:
+    name: Windows (published installer)
+    needs: published
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: gate-rc, path: rc }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.previous != ''
+        with: { name: gate-previous, path: previous }
+      - name: Upgrade from the earlier rc (silent, per user), keeping settings
+        if: inputs.previous != ''
+        shell: pwsh
+        run: packaging/windows/verify-upgrade.ps1 -Previous (Get-ChildItem previous/*-setup.exe).FullName -New (Get-ChildItem rc/*-setup.exe).FullName
+      - name: Silent install, run and uninstall of the published installer
+        shell: bash
+        run: mkdir -p dist && cp rc/*-setup.exe dist/ && pwsh -NoProfile -File packaging/windows/verify.ps1
+
+  macos:
+    name: macOS (published DMG)
+    needs: published
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: gate-rc, path: rc }
+      - name: Install from the published DMG
+        run: packaging/macos/verify.sh rc/*.dmg
+
+  # Tier 1 (headless Hyprland) blocks on any failure; Tier 2 (sway, KWin, Mutter, X11) on a crash or data loss.
+  desktop:
+    needs: published
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.1
+    with:
+      name: control
+      test: tests/desktop/control_desktop.py
+      args: '"$APP"'
+      artifact: gate-appimage
+      link-ref: v1.3.1
+  desktop-tier2:
+    needs: published
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.3.1
+    with:
+      artifact: gate-appimage
+      show: --show
+      link-ref: v1.3.1

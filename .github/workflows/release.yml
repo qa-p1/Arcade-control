@@ -1,0 +1,68 @@
+# Builds every platform once from a release-candidate tag and publishes the three installers as a hidden prerelease
+# on the test channel (Link's reusable publish: arcade-release.json with the Inno installer's switches, and an
+# unsigned manifest.json). "Tag a release" starts it; it can also be run by hand on an rc tag. Every exit gate runs
+# against the published files; "Promote" then republishes the same bytes as stable with a signed manifest. Nothing
+# here publishes stable (PLAN.md rule zero).
+name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag is this version's release candidate
+        id: plan
+        run: |
+          version=$(python3 scripts/check-version.py)
+          tag="${GITHUB_REF#refs/tags/}"
+          [[ "$GITHUB_REF" == refs/tags/* && "$tag" =~ ^v${version//./\\.}-rc\.[1-9][0-9]*$ ]] \
+            || { echo "::error::run Release on a tag v$version-rc.N (got $GITHUB_REF)"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+  ci:
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+  stage:
+    needs: [prepare, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/built
+      - name: Verify the three installers (one AppImage, one Inno installer, one universal dmg)
+        run: python3 scripts/prepare-release.py "$RUNNER_TEMP/built" "$RUNNER_TEMP/release" --channel beta --notes "https://github.com/$GITHUB_REPOSITORY/releases/tag/${{ needs.prepare.outputs.tag }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-control
+          path: |
+            ${{ runner.temp }}/release/*.AppImage
+            ${{ runner.temp }}/release/*.exe
+            ${{ runner.temp }}/release/*.dmg
+          if-no-files-found: error
+  publish:
+    needs: [prepare, stage]
+    permissions:
+      contents: write
+    uses: qa-p1/Arcade-Link/.github/workflows/app-publish.yml@v1.3.1
+    with:
+      app: arcade.control
+      version: ${{ needs.prepare.outputs.version }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      channel: test
+      artifacts: release-control
+      windows-installer: inno
+      link-ref: v1.3.1
