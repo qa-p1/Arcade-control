@@ -15,10 +15,7 @@ use control_sources::{RemoveOpts, ScanCx, Source};
 
 fn source(name: &str) -> Box<dyn Source> {
     let id = SourceId::ALL.into_iter().find(|s| s.as_str() == name).unwrap_or_else(|| panic!("no source {name}"));
-    control_sources::all(control_core::settings::current_os())
-        .into_iter()
-        .find(|s| s.id() == id)
-        .unwrap_or_else(|| panic!("{name} is not a source on this OS"))
+    control_sources::all(control_core::settings::current_os()).into_iter().find(|s| s.id() == id).unwrap_or_else(|| panic!("{name} is not a source on this OS"))
 }
 
 fn execute(cx: &Arc<ScanCx>, plan: &Plan) {
@@ -26,11 +23,15 @@ fn execute(cx: &Arc<ScanCx>, plan: &Plan) {
     let cancel = AtomicBool::new(false);
     for step in &plan.steps {
         let mut out = String::new();
-        let r = exec.run(step, &mut |l| {
-            println!("    {l}");
-            out.push_str(l);
-            out.push('\n');
-        }, &cancel);
+        let r = exec.run(
+            step,
+            &mut |l| {
+                println!("    {l}");
+                out.push_str(l);
+                out.push('\n');
+            },
+            &cancel,
+        );
         if let Err(e) = r {
             panic!("{}: step failed: {e}\n{out}", plan.title);
         }
@@ -62,9 +63,10 @@ fn live_sources() {
         if !preinstalled {
             assert!(!listed(s.as_ref(), &cx, package), "{package} is already installed; the test needs a clean machine");
             let found = s.search(&cx, package).unwrap_or_else(|e| panic!("{name} search: {e}"));
-            let hit = found.iter().find(|a| a.id == package || a.name.eq_ignore_ascii_case(package)).unwrap_or_else(|| {
-                panic!("{name} search for {package} did not find it: {:?}", found.iter().map(|a| &a.id).collect::<Vec<_>>())
-            });
+            let hit = found
+                .iter()
+                .find(|a| a.id == package || a.name.eq_ignore_ascii_case(package))
+                .unwrap_or_else(|| panic!("{name} search for {package} did not find it: {:?}", found.iter().map(|a| &a.id).collect::<Vec<_>>()));
             let plan = s.plan_install(&cx, hit).unwrap_or_else(|e| panic!("{name} install plan: {e}"));
             println!("  install: {}", plan.review.method);
             execute(&cx, &plan);
