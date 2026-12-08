@@ -276,6 +276,7 @@ mod tests {
         assert!(r.update([(1, 812, 1000)]).values().all(|v| *v == 0), "first sample is a baseline");
         std::thread::sleep(std::time::Duration::from_millis(100));
         let x = r.update([(1, 812, 2000)]);
-        assert!(x[&812] > 5000);
+        // 1000 bytes over at least 100 ms (a busy runner sleeps longer): above zero, at most 10 000 B/s.
+        assert!(x[&812] > 0 && x[&812] <= 10_000, "{x:?}");
     }
 }

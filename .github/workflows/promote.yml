@@ -13,9 +13,9 @@ permissions:
   contents: write
 jobs:
   promote:
-    uses: qa-p1/Arcade-Link/.github/workflows/app-promote.yml@v1.2.0
+    uses: qa-p1/Arcade-Link/.github/workflows/app-promote.yml@v1.3.0
     with:
       rc-tag: ${{ inputs.rc-tag }}
-      link-ref: v1.2.0
+      link-ref: v1.3.0
     secrets:
       ARCADE_UPDATE_SIGNING_KEY: ${{ secrets.ARCADE_UPDATE_SIGNING_KEY }}

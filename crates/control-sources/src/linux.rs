@@ -1267,7 +1267,7 @@ mod tests {
         let man = Manual.scan(&cx).unwrap();
         assert_eq!(man.len(), 1, "{man:?}");
         assert_eq!(man[0].name, "AB Download Manager");
-        assert!(man[0].uninstaller.as_deref().unwrap().ends_with("ABDM/uninstall.sh"));
+        assert!(Path::new(man[0].uninstaller.as_deref().unwrap()).ends_with("ABDM/uninstall.sh"));
         let plan = Manual.plan_remove(&cx, &man, RemoveOpts::default()).unwrap();
         assert!(matches!(&plan.steps[0], Step::Run { cmd } if cmd.program == "sh"));
         assert!(plan.review.method.starts_with("Runs its own uninstaller"));
