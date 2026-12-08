@@ -48,12 +48,30 @@ pub trait Runner: Send + Sync {
     fn exists(&self, program: &str) -> bool;
 }
 
+/// `arcade_link::process::command` for `program`. On Windows, a name on PATH is resolved with PATHEXT first, as a
+/// shell would: Scoop's `scoop.cmd` and npm's `npm.cmd` aren't found by a bare name (only `.exe` is tried), and a
+/// PowerShell script (`.ps1`) runs through PowerShell.
+pub fn program(program: &str) -> std::process::Command {
+    if cfg!(windows) {
+        if let Some(found) = which(program) {
+            let ext = found.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+            if ext == "ps1" {
+                let mut c = arcade_link::process::command("powershell.exe");
+                c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&found);
+                return c;
+            }
+            return arcade_link::process::command(&found);
+        }
+    }
+    arcade_link::process::command(program)
+}
+
 /// The real runner: `arcade_link::process::command`, never a console window.
 pub struct SystemRunner;
 
 impl Runner for SystemRunner {
     fn run(&self, program: &str, args: &[&str]) -> Result<Output, String> {
-        let out = arcade_link::process::command(program)
+        let out = self::program(program)
             .args(args)
             .env("LC_ALL", "C")
             .env("LANG", "C")

@@ -19,7 +19,7 @@ impl Executor for Exec {
         match step {
             Step::Run { cmd } => {
                 log(&format!("$ {}", cmd.display()));
-                let mut c = arcade_link::process::command(&cmd.program);
+                let mut c = control_sources::program(&cmd.program);
                 c.args(&cmd.args);
                 for (k, v) in &cmd.env {
                     c.env(k, v);

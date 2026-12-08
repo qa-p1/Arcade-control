@@ -143,10 +143,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-      - name: Scoop, and two installer entries (per-user and per-machine) whose uninstallers remove them
+      - name: Scoop, an npm package, and two installer entries (per-user and per-machine) whose uninstallers remove them
         shell: pwsh
         run: |
           iex "& {$(irm https://get.scoop.sh)} -RunAsAdmin"
+          npm install -g is-number
           "$env:USERPROFILE\scoop\shims" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           $u = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcadeLiveUser'
           New-Item -Force $u | Out-Null
@@ -164,7 +165,7 @@ jobs:
       - name: Sources (search, install, remove)
         timeout-minutes: 40
         env:
-          ARCADE_CONTROL_LIVE: choco:nano,winget:jqlang.jq,scoop:jq,registry=Live User App,registry=Live System App
+          ARCADE_CONTROL_LIVE: choco:nano,winget:jqlang.jq,scoop:jq,npm=is-number,registry=Live User App,registry=Live System App
         run: cargo test --locked -p arcade-control --test live_sources -- --nocapture --test-threads=1
       - name: Startup, processes, storage, cleanup, system
         timeout-minutes: 15
