@@ -88,6 +88,14 @@ pub struct PagesView {
     pub problems: Loader<Vec<Line>>,
     pub logs: Loader<Result<Vec<Line>, String>>,
     pub logs_all: bool,
+    /// Earlier boots too.
+    pub logs_older: bool,
+    /// Only this program's lines.
+    pub logs_source: Option<String>,
+    /// The selected line is opened in full.
+    pub logs_open: bool,
+    /// Rows after filtering (set each frame).
+    pub logs_len: usize,
     pub cleanup: Loader<Vec<Finding>>,
     pub info: Loader<Info>,
     pub storage: StorageView,
@@ -98,6 +106,10 @@ pub struct PagesView {
     pub svc_filter: SvcFilter,
     /// Rows on the Startup page after filtering (set each frame).
     pub startup_len: usize,
+    pub storage_len: usize,
+    /// Cleanup ticks the user changed, by finding id.
+    pub cleanup_ticks: std::collections::BTreeMap<String, bool>,
+    pub sensors: Loader<Vec<control_system::sensors::Sensor>>,
 }
 
 #[derive(Default)]
@@ -112,7 +124,7 @@ pub struct StorageView {
     pub root: Option<PathBuf>,
     pub scan: Option<Scan>,
     pub rel: Vec<String>,
-    progress: Arc<Progress>,
+    pub progress: Arc<Progress>,
     rx: Option<Receiver<Scan>>,
     pub started: Option<Instant>,
     cache: PathBuf,
@@ -242,9 +254,9 @@ impl PagesView {
     }
 
     fn load_logs(&mut self, store: &Store) {
-        let all = self.logs_all;
+        let (all, older) = (self.logs_all, self.logs_older);
         self.logs = Loader::default();
-        self.logs.start(store.cx.clone(), move |cx| control_system::logs::read(cx, &Query { all_levels: all, older: false, limit: 3000 }));
+        self.logs.start(store.cx.clone(), move |cx| control_system::logs::read(cx, &Query { all_levels: all, older, limit: if older { 6000 } else { 3000 } }));
     }
 
     pub fn pump(&mut self, store: &mut Store) {
@@ -255,6 +267,7 @@ impl PagesView {
         self.info.poll();
         self.snap_tool.poll();
         self.discover.catalog.poll();
+        self.sensors.poll();
         self.storage.poll();
         let _ = store;
     }
@@ -277,9 +290,9 @@ impl PagesView {
     pub fn len(&self, p: Page) -> usize {
         match p {
             Page::Startup => self.startup_len,
-            Page::Storage => self.storage.here().map(|n| n.children.len()).unwrap_or(0),
+            Page::Storage => self.storage_len,
             Page::Cleanup => self.cleanup.value.as_ref().map(Vec::len).unwrap_or(0),
-            Page::Logs => self.logs.value.as_ref().and_then(|r| r.as_ref().ok()).map(Vec::len).unwrap_or(0),
+            Page::Logs => self.logs_len,
             Page::Activity => self.entries.len(),
             _ => 0,
         }
@@ -363,9 +376,10 @@ fn cleanup_load(store: &Store) -> impl FnOnce(&ScanCx) -> Vec<Finding> + Send + 
 pub fn hints(p: Page) -> Vec<(&'static str, &'static str)> {
     match p {
         Page::Startup => vec![("Space", "On/off"), ("↵", "Start/stop"), ("^R", "Reload")],
-        Page::Storage => vec![("↵", "Open"), ("⌫", "Up"), ("⌦", "Trash")],
-        Page::Cleanup => vec![("↵", "Review")],
-        Page::Logs => vec![("^A", "All levels"), ("^C", "Copy")],
+        Page::Storage => vec![("↵", "Open"), ("⌫", "Up"), ("⌦", "Trash"), ("^R", "Scan again")],
+        Page::Cleanup => vec![("Space", "Tick"), ("↵", "Review one"), ("^⇧C", "Clean ticked"), ("^R", "Look again")],
+        Page::SysInfo => vec![("^C", "Copy diagnostics")],
+        Page::Logs => vec![("↵", "Whole line"), ("^A", "Everything / errors"), ("^E", "Earlier boots"), ("^C", "Copy line")],
         Page::Activity => vec![("^Z", "Undo")],
         _ => vec![],
     }
@@ -399,6 +413,9 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
             }
         }
         Page::Storage => {
+            if take(ctx, true, false, Key::R) {
+                c.pages.storage.rescan(c.store.settings.cross_filesystems);
+            }
             let kids: Vec<(String, bool, u64)> = c.pages.storage.children(&c.query).iter().map(|n| (n.name.clone(), n.dir, n.size)).collect();
             if take(ctx, false, false, Key::Enter) {
                 if let Some((name, true, _)) = kids.get(sel) {
@@ -417,6 +434,20 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
             }
         }
         Page::Cleanup => {
+            if take(ctx, true, false, Key::R) {
+                look_again(c);
+                return;
+            }
+            if take(ctx, true, true, Key::C) {
+                clean_ticked(c);
+                return;
+            }
+            if take(ctx, false, false, Key::Space) {
+                if let Some(f) = c.pages.cleanup.value.as_ref().and_then(|v| v.get(sel)) {
+                    let on = cleanup_ticked(f, &c.pages.cleanup_ticks);
+                    c.pages.cleanup_ticks.insert(f.id.clone(), !on);
+                }
+            }
             if take(ctx, false, false, Key::Enter) {
                 if let Some(f) = c.pages.cleanup.value.as_ref().and_then(|v| v.get(sel)) {
                     let plan = f.plan.clone();
@@ -424,10 +455,25 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
                 }
             }
         }
+        Page::SysInfo => {
+            if take(ctx, true, false, Key::C) {
+                copy_diagnostics(c);
+            }
+        }
         Page::Logs => {
             if take(ctx, true, false, Key::A) {
                 c.pages.logs_all = !c.pages.logs_all;
                 c.pages.load_logs(&c.store);
+            }
+            if take(ctx, true, false, Key::E) {
+                c.pages.logs_older = !c.pages.logs_older;
+                c.pages.load_logs(&c.store);
+            }
+            if take(ctx, true, false, Key::C) {
+                copy_log_line(c);
+            }
+            if take(ctx, false, false, Key::Enter) {
+                c.pages.logs_open = !c.pages.logs_open;
             }
         }
         Page::Activity => {
@@ -833,376 +879,962 @@ fn verb_label(v: Verb) -> &'static str {
     }
 }
 
+/// Rows listed at once in a folder; the rest are summed in one line.
+const STORAGE_ROWS: usize = 300;
+
 fn storage(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    use super::page::{self, Btn};
     let p = kit.palette;
     if c.pages.storage.drives.is_empty() {
         c.pages.storage.drives = control_storage::drives();
     }
-    let mut open = None;
-    ui.horizontal_wrapped(|ui| {
-        for d in &c.pages.storage.drives {
-            let used = d.total.saturating_sub(d.available);
-            egui::Frame::new().fill(colour(p.sunken)).corner_radius(10.0).inner_margin(10.0).show(ui, |ui| {
-                ui.set_width(200.0);
-                let r = ui.add(egui::Label::new(egui::RichText::new(&d.name).strong()).sense(Sense::click()));
-                if r.clicked() {
-                    open = Some(d.mount.clone());
+    let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
+    let sel = c.sel;
+    let query = c.query.clone();
+    c.pages.storage_len = c.pages.storage.children(&query).len().min(STORAGE_ROWS);
+    let st = &c.pages.storage;
+    let root = st.root.clone().unwrap_or_default();
+    let sub = format!("What fills {}. Enter opens a folder, Backspace goes up, Delete moves it to the Trash.", root.display());
+    page::scroll(ui, "storage", |ui| {
+        page::head(ui, kit, "Storage", &sub, |ui| {
+            if page::btn(ui, kit, if st.scanning() { "Scanning…" } else { "Scan again" }, Btn::Default, Some("⌃R"), !st.scanning(), false).clicked() {
+                act = Some(Box::new(|c: &mut ControlUi| c.pages.storage.rescan(c.store.settings.cross_filesystems)));
+            }
+            if page::btn(ui, kit, "Home folder", Btn::Default, None, true, false).clicked() {
+                act = Some(Box::new(|c: &mut ControlUi| {
+                    c.pages.storage.open(&c.store, home());
+                    c.sel = 0;
+                }));
+            }
+        });
+        // Drives: equal tiles; the one being looked at has an accent edge.
+        let w = ui.available_width();
+        let cols = (((w + 12.0) / (260.0 + 12.0)).floor() as usize).clamp(1, st.drives.len().max(1));
+        let tw = (w - 12.0 * (cols as f32 - 1.0)) / cols as f32;
+        for row in st.drives.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for d in row {
+                    let (rect, r) = ui.allocate_exact_size(Vec2::new(tw, 74.0), Sense::click());
+                    let here = root.starts_with(&d.mount)
+                        && st.drives.iter().filter(|x| root.starts_with(&x.mount)).map(|x| x.mount.as_os_str().len()).max() == Some(d.mount.as_os_str().len());
+                    let edge = if here { egui::Stroke::new(1.5, colour(p.accent)) } else { egui::Stroke::new(1.0, colour(p.line)) };
+                    ui.painter().rect(rect, 10.0, colour(if r.hovered() { p.hover } else { p.panel }), edge, egui::StrokeKind::Inside);
+                    let used = d.total.saturating_sub(d.available);
+                    let f = if d.total > 0 { used as f32 / d.total as f32 } else { 0.0 };
+                    let title = format!("{} ({})", d.mount.display(), d.fs);
+                    let right = format!("{} of {}", fsize(used), fsize(d.total));
+                    let rr = widgets::text(ui, rect.right_top() + Vec2::new(-14.0, 22.0), egui::Align2::RIGHT_CENTER, &right, 12.0, 400, colour(p.muted));
+                    let t = widgets::fit(ui, &title, 13.0, rr.left() - rect.left() - 36.0);
+                    widgets::text(ui, rect.left_top() + Vec2::new(14.0, 22.0), egui::Align2::LEFT_CENTER, &t, 13.0, 600, colour(p.text));
+                    let bar = Rect::from_min_size(rect.left_top() + Vec2::new(14.0, 38.0), Vec2::new(rect.width() - 28.0, 8.0));
+                    page::bar(
+                        ui,
+                        kit,
+                        bar,
+                        f,
+                        colour(if f > 0.9 {
+                            kit.ink.danger
+                        } else if f > 0.8 {
+                            kit.ink.warn
+                        } else {
+                            p.accent
+                        }),
+                    );
+                    let free = format!("{} free{}", fsize(d.available), if d.removable { " · removable" } else { "" });
+                    widgets::text(ui, rect.left_top() + Vec2::new(14.0, 60.0), egui::Align2::LEFT_CENTER, &free, 12.0, 400, colour(p.faint));
+                    if r.on_hover_text(format!("Look at {}", d.mount.display())).clicked() {
+                        let m = d.mount.clone();
+                        act = Some(Box::new(move |c: &mut ControlUi| {
+                            c.pages.storage.open(&c.store, m);
+                            c.sel = 0;
+                        }));
+                    }
                 }
-                ui.label(egui::RichText::new(format!("{} free of {}", fsize(d.available), fsize(d.total))).size(12.0).color(colour(p.muted)));
-                let (b, _) = ui.allocate_exact_size(Vec2::new(200.0, 6.0), Sense::hover());
-                ui.painter().rect_filled(b, 3.0, colour(p.line));
-                let f = if d.total > 0 { used as f32 / d.total as f32 } else { 0.0 };
-                ui.painter().rect_filled(
-                    Rect::from_min_size(b.min, Vec2::new(b.width() * f, 6.0)),
-                    3.0,
-                    colour(if f > 0.9 { kit.ink.danger } else { p.accent }),
-                );
             });
         }
+        // Where we are: clickable crumbs, and the scan's state.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let base = st.scan.as_ref().map(|s| s.root.display().to_string()).unwrap_or_else(|| root.display().to_string());
+            let crumbs: Vec<String> = std::iter::once(base).chain(st.rel.iter().cloned()).collect();
+            let n = crumbs.len();
+            for (i, cr) in crumbs.iter().enumerate() {
+                let last = i + 1 == n;
+                let t = egui::RichText::new(cr).size(13.0).color(colour(if last { p.text } else { kit.ink.accent }));
+                let t = if last { t.strong() } else { t };
+                let r = ui.add(egui::Label::new(t).sense(if last { Sense::hover() } else { Sense::click() }));
+                if !last && r.clicked() {
+                    act = Some(Box::new(move |c: &mut ControlUi| {
+                        c.pages.storage.rel.truncate(i);
+                        c.sel = 0;
+                    }));
+                }
+                if !last {
+                    ui.label(egui::RichText::new("›").size(13.0).color(colour(p.faint)));
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if st.scanning() {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} files · {} so far",
+                            st.progress.files.load(Ordering::Relaxed),
+                            fsize(st.progress.bytes.load(Ordering::Relaxed))
+                        ))
+                        .size(12.0)
+                        .color(colour(p.muted)),
+                    );
+                    ui.spinner();
+                } else if let Some(s) = &st.scan {
+                    ui.label(egui::RichText::new(format!("Scanned {}", widgets::when(s.at_ms).to_lowercase())).size(12.0).color(colour(p.faint)));
+                }
+            });
+        });
+        let Some(here) = st.here() else {
+            if st.scanning() {
+                for _ in 0..5 {
+                    kit.skeleton_row(ui);
+                }
+            } else {
+                kit.empty_state(ui, "folder", "Pick a drive", "Choose a drive above to see what uses its space.", |_| ());
+            }
+            return;
+        };
+        let kids = st.children(&query);
+        let total = here.size.max(1);
+        // Overview strip: the ten largest, then everything else.
+        let (strip, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::hover());
+        let mut x = strip.left();
+        let big: Vec<&&Node> = kids.iter().take(10).filter(|k| k.size as f32 / total as f32 > 0.01).collect();
+        let rest: u64 = total.saturating_sub(big.iter().map(|k| k.size).sum());
+        let n = big.len() + usize::from(rest > 0);
+        let gaps = 2.0 * n.saturating_sub(1) as f32;
+        for (i, k) in big.iter().enumerate() {
+            let wk = (strip.width() - gaps) * (k.size as f32 / total as f32);
+            let r = Rect::from_min_size(egui::pos2(x, strip.top()), Vec2::new(wk.max(2.0), strip.height()));
+            let cr = egui::CornerRadius { nw: if i == 0 { 9 } else { 0 }, sw: if i == 0 { 9 } else { 0 }, ne: 0, se: 0 };
+            let col = widgets::tile_colour(&k.name).gamma_multiply(if kids.get(sel).is_some_and(|s| s.name == k.name) { 1.0 } else { 0.78 });
+            ui.painter().rect_filled(r, cr, col);
+            if wk > 70.0 {
+                widgets::text(
+                    ui,
+                    r.left_top() + Vec2::new(9.0, 16.0),
+                    egui::Align2::LEFT_CENTER,
+                    &widgets::fit(ui, &k.name, 12.0, wk - 18.0),
+                    12.0,
+                    600,
+                    egui::Color32::WHITE,
+                );
+                widgets::text(
+                    ui,
+                    r.left_top() + Vec2::new(9.0, 34.0),
+                    egui::Align2::LEFT_CENTER,
+                    &fsize(k.size),
+                    11.5,
+                    400,
+                    egui::Color32::from_white_alpha(225),
+                );
+            }
+            x += wk + 2.0;
+        }
+        if rest > 0 {
+            let r = Rect::from_min_max(egui::pos2(x, strip.top()), strip.max);
+            ui.painter().rect_filled(r, egui::CornerRadius { nw: 0, sw: 0, ne: 9, se: 9 }, colour(p.line));
+            if r.width() > 70.0 {
+                widgets::text(ui, r.left_top() + Vec2::new(9.0, 16.0), egui::Align2::LEFT_CENTER, "Everything else", 12.0, 600, colour(p.muted));
+                widgets::text(ui, r.left_top() + Vec2::new(9.0, 34.0), egui::Align2::LEFT_CENTER, &fsize(rest), 11.5, 400, colour(p.muted));
+            }
+        }
+        let note = format!("{} · {} items · {} files", fsize(here.size), here.children.len(), here.files);
+        let title = if st.rel.is_empty() { "This folder".to_string() } else { st.rel.last().cloned().unwrap_or_default() };
+        page::group(ui, kit, Some((&title, &note)), |ui| {
+            if kids.is_empty() {
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    page::note(ui, kit, if query.is_empty() { "This folder is empty." } else { "Nothing here matches the search." });
+                });
+                ui.add_space(12.0);
+            }
+            let max = kids.first().map(|k| k.size).unwrap_or(1).max(1);
+            let shown = kids.len().min(STORAGE_ROWS);
+            for (i, k) in kids.iter().take(shown).enumerate() {
+                let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+                let last = i + 1 == shown && kids.len() <= STORAGE_ROWS;
+                let rad = if last { egui::CornerRadius { nw: 0, ne: 0, sw: 10, se: 10 } } else { egui::CornerRadius::ZERO };
+                if i == sel {
+                    ui.painter().rect_filled(rect, rad, colour(p.accent_soft));
+                    ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 5.0), Vec2::new(2.0, rect.height() - 10.0)), 1.0, colour(p.accent));
+                    r.scroll_to_me(None);
+                } else if r.hovered() {
+                    ui.painter().rect_filled(rect, rad, colour(p.hover));
+                }
+                if !last {
+                    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0, colour(p.line)));
+                }
+                let cy = rect.center().y;
+                kit.paint_icon_sized(
+                    ui,
+                    if k.dir { "folder" } else { "file" },
+                    egui::pos2(rect.left() + 22.0, cy),
+                    15.0,
+                    colour(if k.dir { kit.ink.accent } else { p.faint }),
+                );
+                let name_w = 240.0f32.min(rect.width() * 0.32);
+                let label = widgets::fit(ui, &k.name, 12.5, name_w);
+                widgets::text(ui, egui::pos2(rect.left() + 40.0, cy), egui::Align2::LEFT_CENTER, &label, 12.5, 500, colour(p.text));
+                let sz_x = rect.right() - 14.0;
+                let pct = format!("{:.0}%", k.size as f32 * 100.0 / total as f32);
+                widgets::text(ui, egui::pos2(sz_x, cy), egui::Align2::RIGHT_CENTER, &pct, 12.0, 400, colour(p.faint));
+                widgets::text(ui, egui::pos2(sz_x - 44.0, cy), egui::Align2::RIGHT_CENTER, &fsize(k.size), 12.5, 500, colour(p.text));
+                let bar_l = rect.left() + 40.0 + name_w + 16.0;
+                let bar_r = sz_x - 44.0 - 80.0;
+                if bar_r > bar_l + 20.0 {
+                    let note = k.note.clone().unwrap_or_default();
+                    if note.is_empty() {
+                        page::bar(
+                            ui,
+                            kit,
+                            Rect::from_min_max(egui::pos2(bar_l, cy - 4.0), egui::pos2(bar_r, cy + 4.0)),
+                            k.size as f32 / max as f32,
+                            colour(p.accent),
+                        );
+                    } else {
+                        widgets::text(
+                            ui,
+                            egui::pos2(bar_l, cy),
+                            egui::Align2::LEFT_CENTER,
+                            &widgets::fit(ui, &note, 12.0, bar_r - bar_l),
+                            12.0,
+                            400,
+                            colour(p.faint),
+                        );
+                    }
+                }
+                if r.double_clicked() && k.dir {
+                    let n = k.name.clone();
+                    act = Some(Box::new(move |c: &mut ControlUi| {
+                        c.pages.storage.rel.push(n);
+                        c.sel = 0;
+                    }));
+                } else if r.clicked() {
+                    act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
+                }
+            }
+            if kids.len() > STORAGE_ROWS {
+                let more: u64 = kids.iter().skip(STORAGE_ROWS).map(|k| k.size).sum();
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    page::note(ui, kit, &format!("And {} smaller items ({}). Type to find one.", kids.len() - STORAGE_ROWS, fsize(more)));
+                });
+                ui.add_space(8.0);
+            }
+        });
     });
-    if let Some(m) = open {
-        c.pages.storage.open(&c.store, m);
-        c.sel = 0;
+    if let Some(f) = act {
+        f(c);
     }
-    ui.add_space(8.0);
-    let st = &c.pages.storage;
-    let mut crumbs = vec![st.root.as_ref().map(|r| r.display().to_string()).unwrap_or_default()];
-    crumbs.extend(st.rel.iter().cloned());
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(crumbs.join(" › ")).monospace().size(12.0));
-        if st.scanning() {
-            ui.spinner();
-            ui.label(
-                egui::RichText::new(format!("{} files · {}", st.progress.files.load(Ordering::Relaxed), fsize(st.progress.bytes.load(Ordering::Relaxed))))
-                    .size(12.0)
-                    .color(colour(p.muted)),
-            );
-        } else if let Some(s) = &st.scan {
-            ui.label(egui::RichText::new(format!("Scanned {}", widgets::when(s.at_ms))).size(12.0).color(colour(p.muted)));
-        }
-    });
-    let mut rescan = false;
-    ui.horizontal(|ui| {
-        if kit.button_state(ui, "Scan again", ButtonKind::Ghost, !st.scanning(), false, true).clicked() {
-            rescan = true;
-        }
-    });
-    if rescan {
-        c.pages.storage.rescan(c.store.settings.cross_filesystems);
-    }
-    let st = &c.pages.storage;
-    let Some(here) = st.here() else {
-        if !st.scanning() {
-            kit.empty_state(ui, "folder", "Pick a drive", "Choose a drive above to see what uses its space.", |_| ());
-        }
+}
+
+/// Whether a finding is ticked: everything is, except data of removed apps,
+/// which you tick yourself.
+pub fn cleanup_ticked(f: &Finding, overrides: &std::collections::BTreeMap<String, bool>) -> bool {
+    overrides.get(&f.id).copied().unwrap_or(!matches!(f.id.as_str(), "leftovers" | "containers"))
+}
+
+/// One review for every ticked finding.
+fn clean_ticked(c: &mut ControlUi) {
+    let Some(found) = c.pages.cleanup.value.clone() else { return };
+    let picked: Vec<Finding> = found.into_iter().filter(|f| cleanup_ticked(f, &c.pages.cleanup_ticks)).collect();
+    if picked.is_empty() {
+        c.toast("Nothing is ticked. Space ticks the selected line.", Tone::Neutral);
         return;
-    };
-    // Treemap strip: the largest children as proportional blocks.
-    let kids = st.children(&c.query);
-    let total = here.size.max(1);
-    let (strip, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
-    let mut x = strip.left();
-    for (i, k) in kids.iter().take(12).enumerate() {
-        let w = strip.width() * (k.size as f32 / total as f32);
-        if w < 2.0 {
-            break;
-        }
-        let r = Rect::from_min_size(egui::pos2(x, strip.top()), Vec2::new(w - 1.0, strip.height()));
-        let col = widgets::tile_colour(&k.name).gamma_multiply(if i == c.sel { 1.0 } else { 0.7 });
-        ui.painter().rect_filled(r, 4.0, col);
-        if w > 60.0 {
-            widgets::text(
-                ui,
-                r.left_center() + Vec2::new(6.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-                &widgets::fit(ui, &k.name, 11.5, w - 12.0),
-                11.5,
-                500,
-                egui::Color32::WHITE,
-            );
-        }
-        x += w;
     }
-    ui.add_space(6.0);
-    let n = kids.len();
-    let mut clicked = None;
-    let mut into = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 40.0, n, |ui, range| {
-        for i in range {
-            let k = kids[i];
-            let frac = k.size as f32 / total as f32;
-            let sub = match (&k.note, k.dir) {
-                (Some(n), _) => n.clone(),
-                (None, true) => format!("{} files", k.files),
-                (None, false) => format!("{} apparent", fsize(k.apparent)),
-            };
-            let r = widgets::row(
-                ui,
-                kit,
-                &Row {
-                    title: &format!("{}{}", k.name, if k.dir { "/" } else { "" }),
-                    subtitle: &sub,
-                    badge: None,
-                    chip: None,
-                    right: format!("{} · {:.0}%", fsize(k.size), frac * 100.0),
-                    right_prefix: None,
-                    running: false,
-                    selected: i == c.sel,
-                    marked: false,
-                    progress: Some(frac),
-                },
-                40.0,
-            );
-            if r.clicked() {
-                clicked = Some(i);
-            }
-            if r.double_clicked() && k.dir {
-                into = Some(k.name.clone());
-            }
-        }
-    });
-    if let Some(i) = clicked {
-        c.sel = i;
-    }
-    if let Some(n) = into {
-        c.pages.storage.rel.push(n);
-        c.sel = 0;
+    let size: u64 = picked.iter().filter_map(|f| f.size).sum();
+    let n = picked.len();
+    let mut plan = Plan::combine(format!("Clean up {}", fsize(size)), picked.into_iter().map(|f| f.plan).collect());
+    plan.review.title = format!("Clean up {} in {n} place{}?", fsize(size), if n == 1 { "" } else { "s" });
+    c.review_plan(Ok(plan));
+}
+
+fn cleanup_icon(id: &str) -> &'static str {
+    match id {
+        "pacman-cache" | "aur-cache" | "brew-cache" => "archive",
+        "orphans" | "flatpak-runtimes" | "snap-revisions" => "cube",
+        "journal" => "list",
+        "broken-launchers" | "broken-shortcuts" => "link",
+        "leftovers" | "containers" => "folder",
+        _ => "trash",
     }
 }
 
 fn cleanup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    use super::page::{self, Btn, Item as PItem, Lead};
     let p = kit.palette;
     if c.pages.cleanup.value.is_none() {
         c.pages.cleanup.ensure(c.store.cx.clone(), cleanup_load(&c.store));
     }
-    let total: u64 = c.pages.cleanup.value.as_ref().map(|v| v.iter().filter_map(|f| f.size).sum()).unwrap_or(0);
-    title(
-        ui,
-        kit,
-        "Cleanup",
-        &if c.pages.cleanup.loading() { "Looking…".to_string() } else { format!("{} can be freed. Nothing goes without a review.", fsize(total)) },
-    );
-    let mut again = false;
-    if kit.button_state(ui, "Look again", ButtonKind::Ghost, !c.pages.cleanup.loading(), false, true).clicked() {
-        again = true;
-    }
-    if again {
-        c.pages.cleanup.value = None;
-        c.pages.cleanup.start(c.store.cx.clone(), cleanup_load(&c.store));
-        return;
-    }
-    let Some(found) = c.pages.cleanup.value.as_ref() else {
-        for _ in 0..4 {
-            kit.skeleton_row(ui);
-        }
-        return;
+    let found = c.pages.cleanup.value.clone();
+    let loading = c.pages.cleanup.loading();
+    let total: u64 = found.iter().flatten().filter_map(|f| f.size).sum();
+    let ticked: Vec<&Finding> = found.iter().flatten().filter(|f| cleanup_ticked(f, &c.pages.cleanup_ticks)).collect();
+    let ticked_size: u64 = ticked.iter().filter_map(|f| f.size).sum();
+    let n_ticked = ticked.len();
+    let sub = if loading {
+        "Looking for caches, unused packages and leftovers…".to_string()
+    } else if found.as_ref().is_some_and(|f| f.is_empty()) {
+        "Nothing to clean right now".to_string()
+    } else {
+        format!("{} can be freed · found, not cleaned: nothing goes until you review it", fsize(total))
     };
-    if found.is_empty() {
-        kit.empty_state(ui, "check", "Nothing to clean", "Caches and leftovers are already small.", |_| ());
-        return;
-    }
-    let mut review = None;
-    let mut pick = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        for (i, f) in found.iter().enumerate() {
-            let r = widgets::row(
-                ui,
-                kit,
-                &Row {
-                    title: &f.title,
-                    subtitle: &f.how,
-                    badge: None,
-                    chip: None,
-                    right: f.size.map(fsize).unwrap_or_else(|| "—".into()),
-                    right_prefix: None,
-                    running: false,
-                    selected: i == c.sel,
-                    marked: false,
-                    progress: None,
-                },
-                52.0,
-            );
-            if r.clicked() {
-                pick = Some(i);
+    let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
+    let sel = c.sel;
+    page::scroll(ui, "cleanup", |ui| {
+        page::head(ui, kit, "Cleanup", &sub, |ui| {
+            let label = if n_ticked == 0 { "Clean ticked".to_string() } else { format!("Clean {} ticked · {}", n_ticked, fsize(ticked_size)) };
+            if page::btn(ui, kit, &label, Btn::Primary, Some("⌃⇧C"), n_ticked > 0 && !loading, false).clicked() {
+                act = Some(Box::new(clean_ticked));
             }
-            if r.double_clicked() {
-                review = Some(f.plan.clone());
+            if page::btn(ui, kit, "Look again", Btn::Default, Some("⌃R"), !loading, false).clicked() {
+                act = Some(Box::new(look_again));
             }
-            if i == c.sel && !f.items.is_empty() {
-                for (n, s) in f.items.iter().take(8) {
-                    ui.horizontal(|ui| {
-                        ui.add_space(54.0);
-                        ui.label(egui::RichText::new(n).monospace().size(11.5).color(colour(p.muted)));
-                        if let Some(s) = s {
-                            ui.label(egui::RichText::new(fsize(*s)).size(11.5).color(colour(p.faint)));
-                        }
-                    });
-                }
-                if f.items.len() > 8 {
-                    ui.horizontal(|ui| {
-                        ui.add_space(54.0);
-                        ui.label(egui::RichText::new(format!("and {} more (all shown in the review)", f.items.len() - 8)).size(11.5).color(colour(p.faint)));
-                    });
-                }
+        });
+        let Some(found) = &found else {
+            for _ in 0..4 {
+                kit.skeleton_row(ui);
             }
+            return;
+        };
+        if found.is_empty() {
+            kit.empty_state(ui, "check", "Nothing to clean", "Caches, unused packages and leftovers are already small.", |_| ());
+            return;
         }
+        let sized: Vec<(&Finding, u64)> = found.iter().filter_map(|f| f.size.filter(|s| *s > 0).map(|s| (f, s))).collect();
+        if sized.len() >= 2 {
+            let parts: Vec<(f32, egui::Color32)> = sized.iter().map(|(f, s)| (*s as f32, widgets::tile_colour(&f.title))).collect();
+            page::meter(ui, &parts, 10.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(14.0, 4.0);
+                for (f, s) in &sized {
+                    page::legend(ui, kit, widgets::tile_colour(&f.title), &format!("{} {}", f.title, fsize(*s)));
+                }
+            });
+        }
+        page::group(ui, kit, None, |ui| {
+            let n = found.len();
+            for (i, f) in found.iter().enumerate() {
+                let on = cleanup_ticked(f, &c.pages.cleanup_ticks);
+                let count = if f.items.is_empty() { String::new() } else { format!("{} item{}", f.items.len(), if f.items.len() == 1 { "" } else { "s" }) };
+                let row = PItem {
+                    tick: Some((on, true)),
+                    lead: Lead::Icon(cleanup_icon(&f.id), widgets::tile_colour(&f.title)),
+                    sub: vec![(f.how.clone(), None)],
+                    right: Some(f.size.map(fsize).unwrap_or_else(|| "—".into())),
+                    right_sub: (!count.is_empty()).then(|| (count.clone(), colour(p.faint))),
+                    selected: i == sel,
+                    last: i + 1 == n && i != sel,
+                    ..PItem::new(&f.title)
+                };
+                let out = page::item(ui, kit, &row, 76.0, |ui| {
+                    if page::btn(ui, kit, "Review", Btn::Default, None, true, true).clicked() {
+                        let plan = f.plan.clone();
+                        act = Some(Box::new(move |c: &mut ControlUi| {
+                            c.sel = i;
+                            c.review_plan(Ok(plan));
+                        }));
+                    }
+                });
+                if out.tick.is_some_and(|t| t.clicked()) {
+                    let id = f.id.clone();
+                    act = Some(Box::new(move |c: &mut ControlUi| {
+                        c.pages.cleanup_ticks.insert(id, !on);
+                        c.sel = i;
+                    }));
+                } else if out.row.double_clicked() {
+                    let plan = f.plan.clone();
+                    act = Some(Box::new(move |c: &mut ControlUi| c.review_plan(Ok(plan))));
+                } else if out.row.clicked() && act.is_none() {
+                    act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
+                }
+                if i == sel {
+                    out.row.scroll_to_me(None);
+                    // The selected line lists what it found.
+                    if !f.items.is_empty() {
+                        egui::Frame::new().fill(colour(p.sunken)).inner_margin(egui::Margin { left: 86, right: 14, top: 8, bottom: 8 }).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            for (name, size) in f.items.iter().take(8) {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(name).monospace().size(11.5).color(colour(p.muted)));
+                                    if let Some(s) = size {
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            ui.label(egui::RichText::new(fsize(*s)).size(11.5).color(colour(p.faint)));
+                                        });
+                                    }
+                                });
+                            }
+                            if f.items.len() > 8 {
+                                ui.label(
+                                    egui::RichText::new(format!("and {} more, all listed in the review", f.items.len() - 8)).size(11.5).color(colour(p.faint)),
+                                );
+                            }
+                        });
+                    }
+                }
+            }
+        });
+        ui.label(
+            egui::RichText::new(if cfg!(windows) {
+                "Files go to the Recycle Bin. Package caches and unused packages go through their own tools."
+            } else {
+                "Files go to the Trash. Package caches and unused packages go through their own tools."
+            })
+            .size(12.0)
+            .color(colour(p.faint)),
+        );
     });
-    if let Some(i) = pick {
-        c.sel = i;
-    }
-    if let Some(p) = review {
-        c.review_plan(Ok(p));
+    if let Some(f) = act {
+        f(c);
     }
 }
 
+fn look_again(c: &mut ControlUi) {
+    c.pages.cleanup.value = None;
+    c.pages.cleanup.start(c.store.cx.clone(), cleanup_load(&c.store));
+}
+
+/// "3 h 41 min", "2 days 4 h".
+pub fn uptime_text(secs: u64) -> String {
+    let (d, h, m) = (secs / 86_400, secs / 3_600 % 24, secs / 60 % 60);
+    match (d, h) {
+        (0, 0) => format!("{m} min"),
+        (0, _) => format!("{h} h {m} min"),
+        (1, _) => format!("1 day {h} h"),
+        _ => format!("{d} days {h} h"),
+    }
+}
+
+/// The hardware cards: (caption, title, detail).
+pub fn hw_cards(info: &Value) -> Vec<(String, String, String)> {
+    let s = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str().map(str::to_string).or_else(|| (!x.is_null()).then(|| x.to_string()))).unwrap_or_default();
+    let n = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64);
+    let mut out = Vec::new();
+    let cpu = &info["processor"];
+    let model = s(cpu, "model");
+    let mut d = Vec::new();
+    match (n(cpu, "physicalCores"), n(cpu, "logicalCores")) {
+        (Some(p), Some(l)) if p != l => d.push(format!("{p} cores, {l} threads")),
+        (_, Some(l)) => d.push(format!("{l} cores")),
+        _ => {}
+    }
+    if let Some(f) = n(cpu, "reportedFrequencyMhz").filter(|f| *f > 0.0) {
+        d.push(format!("{:.1} GHz", f / 1000.0));
+    }
+    out.push(("Processor".into(), if model.is_empty() { "Not reported".into() } else { model }, d.join(" · ")));
+    for g in info["gpuInventory"].as_array().into_iter().flatten() {
+        let mut d = Vec::new();
+        let drv = s(g, "driver");
+        if !drv.is_empty() {
+            d.push(format!("Driver {drv}"));
+        }
+        if let Some(m) = n(g, "memoryBytes").filter(|m| *m > 0.0) {
+            d.push(format!("{} video memory", fsize(m as u64)));
+        }
+        if let Some(c) = g.get("cores").and_then(|c| c.as_str().map(str::to_string).or_else(|| c.as_u64().map(|x| x.to_string()))) {
+            d.push(format!("{c}-core GPU"));
+        }
+        out.push(("Graphics".into(), s(g, "name"), d.join(" · ")));
+    }
+    let mem = &info["memory"];
+    let total = n(mem, "totalBytes").unwrap_or(0.0) as u64;
+    let used = n(mem, "usedBytes").unwrap_or(0.0) as u64;
+    let swap = n(mem, "swapTotalBytes").unwrap_or(0.0) as u64;
+    let mut d = format!("{} in use", fsize(used));
+    if swap > 0 {
+        d.push_str(&format!(" · {} swap", fsize(swap)));
+    }
+    out.push(("Memory".into(), fsize(total), d));
+    for disp in info["displayInventory"].as_array().into_iter().flatten() {
+        let (w, h) = (n(disp, "width").unwrap_or(0.0), n(disp, "height").unwrap_or(0.0));
+        let mut t = if w > 0.0 { format!("{w}×{h}") } else { s(disp, "name") };
+        if let Some(hz) = n(disp, "refreshHz").filter(|x| *x > 0.0) {
+            t.push_str(&format!(" at {hz:.0} Hz"));
+        }
+        let mut d = vec![];
+        let model = s(disp, "model");
+        d.push(if model.is_empty() { s(disp, "name") } else { model });
+        if let Some(sc) = n(disp, "scale").filter(|x| (*x - 1.0).abs() > 0.01) {
+            d.push(format!("scale {sc}"));
+        }
+        out.push(("Display".into(), t, d.into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ")));
+    }
+    let os = &info["operatingSystem"];
+    let name = [s(os, "name"), s(os, "version")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+    out.push(("System".into(), name, format!("Kernel {} · {}", s(os, "kernel"), s(os, "architecture"))));
+    out
+}
+
 fn sysinfo(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    use super::page::{self, Btn, Card};
     let p = kit.palette;
     if c.pages.info.value.is_none() {
         c.pages.info.ensure(c.store.cx.clone(), |cx| {
             (control_system::info::sysinfo(cx), control_system::health::batteries(cx), control_system::health::drives(cx), control_system::snapshots::tool(cx))
         });
     }
+    // Sensors refresh every 2 s while this page is open.
+    if !c.pages.sensors.loading() && c.pages.sensors.at.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(2)) {
+        c.pages.sensors.start(c.store.cx.clone(), control_system::sensors::read);
+    }
     let mut copy = false;
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("System info").font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if kit.button_state(ui, "Copy diagnostics", ButtonKind::Default, true, false, false).clicked() {
+    let info = c.pages.info.value.clone();
+    let sub = info
+        .as_ref()
+        .map(|(i, ..)| {
+            let os = &i["operatingSystem"];
+            let up = os["uptimeSeconds"].as_u64().map(|u| format!(" · up {}", uptime_text(u))).unwrap_or_default();
+            format!("{} · {}{up}", os["hostName"].as_str().unwrap_or("This computer"), os["longVersion"].as_str().unwrap_or(""))
+        })
+        .unwrap_or_else(|| "Reading your hardware…".into());
+    let live = c.procs.last.clone();
+    let sensors = c.pages.sensors.value.clone().unwrap_or_default();
+    page::scroll(ui, "sysinfo", |ui| {
+        page::head(ui, kit, "System info", &sub, |ui| {
+            if page::btn(ui, kit, "Copy diagnostics", Btn::Default, Some("⌃C"), true, false)
+                .on_hover_text("Copies a plain-text report for a bug report or a forum post")
+                .clicked()
+            {
                 copy = true;
             }
         });
+        let Some((info, bats, drives, snap)) = &info else {
+            for _ in 0..5 {
+                kit.skeleton_row(ui);
+            }
+            return;
+        };
+        let cards = hw_cards(info);
+        let w = ui.available_width();
+        let cols = (((w + 12.0) / (250.0 + 12.0)).floor() as usize).max(1);
+        let cw = (w - 12.0 * (cols as f32 - 1.0)) / cols as f32;
+        for row in cards.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for (cap, title, detail) in row {
+                    let (rect, r) = ui.allocate_exact_size(Vec2::new(cw, 78.0), Sense::hover());
+                    ui.painter().rect(rect, 10.0, colour(p.panel), egui::Stroke::new(1.0, colour(p.line)), egui::StrokeKind::Inside);
+                    widgets::text(ui, rect.left_top() + Vec2::new(14.0, 18.0), egui::Align2::LEFT_CENTER, cap, 12.0, 500, colour(p.faint));
+                    let t = widgets::fit(ui, title, 13.5, cw - 28.0);
+                    widgets::text(ui, rect.left_top() + Vec2::new(14.0, 39.0), egui::Align2::LEFT_CENTER, &t, 13.5, 600, colour(p.text));
+                    let d = widgets::fit(ui, detail, 12.0, cw - 28.0);
+                    widgets::text(ui, rect.left_top() + Vec2::new(14.0, 59.0), egui::Align2::LEFT_CENTER, &d, 12.0, 400, colour(p.muted));
+                    if t != *title || d != *detail {
+                        r.on_hover_text(format!("{title}\n{detail}"));
+                    }
+                }
+            });
+        }
+        let half = (ui.available_width() - 12.0) / 2.0;
+        // Both cards as tall as the taller one (measured last frame).
+        let hid = egui::Id::new("sysinfo-card-h");
+        let min_h = ui.ctx().data(|d| d.get_temp::<f32>(hid)).unwrap_or(0.0);
+        let mut tallest = 0.0f32;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let r = ui.allocate_ui_with_layout(Vec2::new(half, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                page::card(ui, kit, Card::Plain, |ui| {
+                    ui.set_min_height(min_h);
+                    ui.horizontal(|ui| {
+                        page::strong(ui, kit, "Sensors");
+                        ui.label(egui::RichText::new("live while this page is open").size(12.0).color(colour(p.faint)));
+                    });
+                    ui.add_space(6.0);
+                    let mut rows: Vec<(String, f32, String, egui::Color32)> = Vec::new();
+                    if let Some(s) = &live {
+                        rows.push(("CPU load".into(), s.cpu / 100.0, format!("{:.0} %", s.cpu), colour(p.accent)));
+                        if let Some(g) = s.gpu {
+                            rows.push(("GPU load".into(), g / 100.0, format!("{g:.0} %"), widgets::hex(0x16a34a)));
+                        }
+                        if s.mem_total > 0 {
+                            rows.push(("Memory".into(), s.mem_used as f32 / s.mem_total as f32, fsize(s.mem_used), widgets::hex(0x7c3aed)));
+                        }
+                    }
+                    for x in &sensors {
+                        let f = x.fraction();
+                        let col = match x.kind {
+                            control_system::sensors::Kind::Temp if f > 0.85 => colour(kit.ink.danger),
+                            control_system::sensors::Kind::Temp if f > 0.7 => colour(kit.ink.warn),
+                            control_system::sensors::Kind::Temp => widgets::hex(0x0891b2),
+                            control_system::sensors::Kind::Fan => widgets::hex(0x16a34a),
+                            control_system::sensors::Kind::Power => widgets::hex(0xd97706),
+                        };
+                        rows.push((x.label.clone(), f, x.text(), col));
+                    }
+                    for (label, f, val, col) in &rows {
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+                        widgets::text(
+                            ui,
+                            egui::pos2(r.left(), r.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            &widgets::fit(ui, label, 12.5, 120.0),
+                            12.5,
+                            400,
+                            colour(p.muted),
+                        );
+                        widgets::text(ui, egui::pos2(r.right(), r.center().y), egui::Align2::RIGHT_CENTER, val, 12.5, 500, colour(p.text));
+                        page::bar(
+                            ui,
+                            kit,
+                            Rect::from_min_max(egui::pos2(r.left() + 128.0, r.center().y - 4.0), egui::pos2(r.right() - 72.0, r.center().y + 4.0)),
+                            *f,
+                            *col,
+                        );
+                    }
+                    if sensors.is_empty() {
+                        page::note(ui, kit, "This computer doesn't report temperatures, fans or power to Control.");
+                    }
+                    ui.min_rect().height()
+                })
+            });
+            tallest = tallest.max(r.inner);
+            let r = ui.allocate_ui_with_layout(Vec2::new(half, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                page::card(ui, kit, Card::Plain, |ui| {
+                    ui.set_min_height(min_h);
+                    page::strong(ui, kit, "Health");
+                    ui.add_space(6.0);
+                    let kv = |ui: &mut Ui, k: &str, v: &str, tone: Option<egui::Color32>| {
+                        ui.horizontal_top(|ui| {
+                            ui.allocate_ui_with_layout(Vec2::new(96.0, 18.0), egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                                ui.set_min_width(96.0);
+                                ui.label(egui::RichText::new(k).size(12.5).color(colour(p.faint)));
+                            });
+                            ui.add(egui::Label::new(egui::RichText::new(v).size(12.5).color(tone.unwrap_or(colour(p.text)))).wrap());
+                        });
+                    };
+                    for b in bats {
+                        let mut parts = Vec::new();
+                        if let Some(h) = b.health {
+                            parts.push(format!("{h:.0}% of design capacity"));
+                        }
+                        if let Some(cy) = b.cycles {
+                            parts.push(format!("{cy} cycles"));
+                        }
+                        if let Some(ch) = b.charge {
+                            parts.push(format!("{ch:.0}% charged"));
+                        }
+                        let tone = b.health.map(|h| {
+                            if h < 60.0 {
+                                colour(kit.ink.danger)
+                            } else if h < 80.0 {
+                                colour(kit.ink.warn)
+                            } else {
+                                colour(p.text)
+                            }
+                        });
+                        kv(ui, &b.name, &if parts.is_empty() { "Health not reported".into() } else { parts.join(" · ") }, tone);
+                    }
+                    for (i, d) in drives.iter().enumerate() {
+                        let mut parts = vec![d.model.clone()];
+                        if let Some(sz) = d.size {
+                            parts.push(fsize(sz));
+                        }
+                        parts.push(d.status.clone().unwrap_or_else(|| "health not reported".into()));
+                        if let Some(t) = d.temp_c {
+                            parts.push(format!("{t:.0} °C"));
+                        }
+                        if let Some(h) = d.hours {
+                            parts.push(format!("{h} hours on"));
+                        }
+                        let bad = d.status.as_deref().is_some_and(|s| s != "Good" && !s.is_empty());
+                        kv(ui, &format!("Drive {}", i + 1), &parts.join(" · "), bad.then(|| colour(kit.ink.danger)));
+                    }
+                    if bats.is_empty() && drives.is_empty() {
+                        kv(ui, "Battery", "None found", Some(colour(p.muted)));
+                        kv(ui, "Drives", "Health not reported here", Some(colour(p.muted)));
+                    }
+                    kv(ui, "Snapshots", snap.as_ref().map(|t| t.label()).unwrap_or("No snapshot tool found"), None);
+                    ui.min_rect().height()
+                })
+            });
+            tallest = tallest.max(r.inner);
+        });
+        if (tallest - min_h).abs() > 0.5 {
+            ui.ctx().data_mut(|d| d.insert_temp(hid, tallest));
+            ui.ctx().request_repaint();
+        }
+        if let Some(l) = info["limitations"].as_array().filter(|l| !l.is_empty()) {
+            let t: Vec<&str> = l.iter().filter_map(Value::as_str).collect();
+            ui.label(egui::RichText::new(t.join(" ")).size(12.0).color(colour(p.faint)));
+        }
     });
     if copy {
-        let text = control_system::info::diagnostics(&c.store.cx);
-        if arboard::Clipboard::new().and_then(|mut cb| cb.set_text(text)).is_ok() {
-            c.toasts.push(Toast::copied());
-        }
+        copy_diagnostics(c);
     }
-    let Some((info, bats, drives, snap)) = &c.pages.info.value else {
-        for _ in 0..5 {
-            kit.skeleton_row(ui);
-        }
-        return;
-    };
-    let s = |v: &Value, k: &str| v.get(k).map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string())).unwrap_or_default();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        let os = &info["operatingSystem"];
-        kit.section_head(ui, "Computer");
-        widgets::field(ui, kit, "System", &format!("{} {}", s(os, "name"), s(os, "version")), false);
-        widgets::field(ui, kit, "Kernel", &s(os, "kernel"), false);
-        widgets::field(
-            ui,
-            kit,
-            "Uptime",
-            &arcade_link::design::format::format_duration(info["uptimeSeconds"].as_f64().unwrap_or(0.0), arcade_link::design::format::DurationStyle::Job),
-            false,
-        );
-        let cpu = &info["processor"];
-        widgets::field(ui, kit, "Processor", &format!("{} · {} cores", s(cpu, "brand"), s(cpu, "logicalCores")), false);
-        let mem = &info["memory"];
-        widgets::field(
-            ui,
-            kit,
-            "Memory",
-            &format!("{} of {} used", fsize(mem["usedBytes"].as_u64().unwrap_or(0)), fsize(mem["totalBytes"].as_u64().unwrap_or(0))),
-            false,
-        );
-        if let Some(t) = c.procs.last.as_ref().and_then(|s| s.temp) {
-            widgets::field(ui, kit, "CPU temperature", &format!("{t:.0} °C"), false);
-        } else {
-            widgets::field(ui, kit, "CPU temperature", "Not available on this computer", false);
-        }
-        if let Some(gpus) = info["gpuInventory"].as_array() {
-            for g in gpus {
-                widgets::field(ui, kit, "Graphics", &s(g, "name"), false);
-            }
-        }
-        if let Some(ds) = info["displayInventory"].as_array() {
-            for d in ds {
-                widgets::field(ui, kit, "Display", &format!("{} {}", s(d, "name"), s(d, "resolution")), false);
-            }
-        }
-        kit.section_head(ui, "Health");
-        for b in bats {
-            let h = b.health.map(|h| format!("{h:.0}% of design capacity")).unwrap_or_else(|| "Capacity unknown".into());
-            let cy = b.cycles.map(|c| format!(" · {c} cycles")).unwrap_or_default();
-            widgets::field(ui, kit, &b.name, &format!("{h}{cy}"), false);
-        }
-        for d in drives {
-            let st = d.status.clone().unwrap_or_else(|| "Health not reported".into());
-            let extra = d.temp_c.map(|t| format!(" · {t:.0} °C")).unwrap_or_default();
-            widgets::field(ui, kit, &d.model, &format!("{st}{extra}"), false);
-        }
-        if bats.is_empty() && drives.is_empty() {
-            ui.label(egui::RichText::new("No battery or drive health reported.").size(12.5).color(colour(p.muted)));
-        }
-        widgets::field(ui, kit, "Snapshots", snap.as_ref().map(|t| t.label()).unwrap_or("No snapshot tool found"), false);
-        if let Some(l) = info["limitations"].as_array() {
-            if !l.is_empty() {
-                kit.section_head(ui, "Not available");
-                for x in l {
-                    ui.label(egui::RichText::new(x.as_str().unwrap_or_default()).size(12.0).color(colour(p.muted)));
-                }
-            }
-        }
-    });
+}
+
+fn copy_diagnostics(c: &mut ControlUi) {
+    let text = control_system::info::diagnostics(&c.store.cx);
+    if arboard::Clipboard::new().and_then(|mut cb| cb.set_text(text)).is_ok() {
+        c.toasts.push(Toast::copied());
+    } else {
+        c.toast("Couldn't reach the clipboard. Try again.", Tone::Warn);
+    }
+}
+
+/// Lines after the level, program and text filters, oldest first.
+pub fn log_rows<'a>(c: &'a ControlUi, lines: &'a [Line]) -> Vec<&'a Line> {
+    let min = if c.pages.logs_all { Level::Info } else { Level::Warning };
+    control_system::logs::filter(lines, &c.query, min).into_iter().filter(|l| c.pages.logs_source.as_ref().is_none_or(|s| &l.source == s)).collect()
+}
+
+fn log_text(l: &Line) -> String {
+    format!(
+        "{}  {}  {}{}  {}",
+        widgets::date(l.at_ms),
+        level_label(l.level),
+        l.source,
+        l.unit.as_ref().map(|u| format!(" ({u})")).unwrap_or_default(),
+        l.message
+    )
+}
+
+/// "14:03:22" today, "9 Oct 14:03" before.
+pub fn log_time(ms: i64, now_ms: i64, offset_s: i64) -> String {
+    let at = ms.div_euclid(1000) + offset_s;
+    let (day, tod) = (at.div_euclid(86_400), at.rem_euclid(86_400));
+    let (h, m, sec) = (tod / 3600, tod / 60 % 60, tod % 60);
+    if day == (now_ms.div_euclid(1000) + offset_s).div_euclid(86_400) {
+        return format!("{h:02}:{m:02}:{sec:02}");
+    }
+    // Civil date from days since 1970-01-01.
+    let z = day + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mon = if mp < 10 { mp + 3 } else { mp - 9 };
+    const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!("{d} {} {h:02}:{m:02}", M[(mon - 1) as usize])
+}
+
+fn level_label(l: Level) -> &'static str {
+    match l {
+        Level::Critical => "Critical",
+        Level::Error => "Error",
+        Level::Warning => "Warning",
+        Level::Info => "Info",
+    }
+}
+
+fn copy_log_line(c: &mut ControlUi) {
+    let Some(Ok(lines)) = &c.pages.logs.value else { return };
+    let Some(l) = log_rows(c, lines).get(c.sel).map(|l| log_text(l)) else { return };
+    if arboard::Clipboard::new().and_then(|mut cb| cb.set_text(l)).is_ok() {
+        c.toasts.push(Toast::copied());
+    }
 }
 
 fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    use super::page::{self, Btn};
     let p = kit.palette;
     if c.pages.logs.value.is_none() && !c.pages.logs.loading() {
         c.pages.load_logs(&c.store);
     }
-    let mut all = c.pages.logs_all;
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Logs").font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)));
-        ui.label(egui::RichText::new("This boot").size(12.5).color(colour(p.muted)));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            kit.switch(ui, &mut all, "All levels");
-        });
-    });
-    if all != c.pages.logs_all {
-        c.pages.logs_all = all;
-        c.pages.load_logs(&c.store);
-    }
-    let lines = match &c.pages.logs.value {
-        None => {
-            for _ in 0..6 {
-                kit.skeleton_row(ui);
-            }
-            return;
-        }
-        Some(Err(e)) => {
-            kit.notice(ui, &control_core::text::couldnt("read the system log", e, "Check that you can read it, then try again."), Tone::Danger);
-            return;
-        }
-        Some(Ok(l)) => l,
+    let what = match c.store.cx.os {
+        "windows" => "Event Viewer's Application and System logs",
+        "macos" => "The unified log",
+        _ => "The system journal",
     };
-    let min = if c.pages.logs_all { Level::Info } else { Level::Warning };
-    let shown = control_system::logs::filter(lines, &c.query, min);
-    let n = shown.len();
-    let mut pick = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(c.query.is_empty()).show_rows(ui, 22.0, n, |ui, range| {
-        for i in range {
-            let l = shown[i];
-            let col = match l.level {
-                Level::Critical | Level::Error => kit.ink.danger,
-                Level::Warning => kit.ink.warn,
-                Level::Info => p.muted,
-            };
-            let when = widgets::when(l.at_ms);
-            let t = format!("{when:>10}  {:<18} {}", widgets::clip(&l.source, 18), l.message);
-            let r = ui.add(
-                egui::Label::new(egui::RichText::new(t).monospace().size(11.5).color(colour(if i == c.sel { p.text } else { col })))
-                    .truncate()
-                    .sense(Sense::click()),
-            );
-            if r.clicked() {
-                pick = Some(i);
-            }
+    let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
+    let full = ui.available_rect_before_wrap();
+    let mut top = ui.new_child(
+        egui::UiBuilder::new().max_rect(Rect::from_min_max(full.min + Vec2::new(page::PAD, 18.0), egui::pos2(full.right() - page::PAD, full.bottom()))),
+    );
+    let ui = &mut top;
+    ui.spacing_mut().item_spacing.y = 14.0;
+    let (lines, err) = match &c.pages.logs.value {
+        Some(Ok(l)) => (Some(l.clone()), None),
+        Some(Err(e)) => (None, Some(e.clone())),
+        None => (None, None),
+    };
+    let rows: Vec<Line> = lines.as_ref().map(|l| log_rows(c, l).into_iter().cloned().collect()).unwrap_or_default();
+    c.pages.logs_len = rows.len();
+    if c.sel >= rows.len() && !rows.is_empty() {
+        c.sel = rows.len() - 1;
+    }
+    let errors = rows.iter().filter(|l| l.level <= Level::Error).count();
+    let sub = if lines.is_none() && err.is_none() {
+        format!("{what}, made readable · reading…")
+    } else {
+        format!("{what}, made readable · {} lines · {errors} errors · each app's problems also show in its details", rows.len())
+    };
+    page::head(ui, kit, "Logs", &sub, |ui| {
+        if page::btn(ui, kit, "Copy line", Btn::Default, Some("⌃C"), !rows.is_empty(), false).clicked() {
+            act = Some(Box::new(copy_log_line));
         }
     });
-    if let Some(i) = pick {
-        c.sel = i;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if page::chip(ui, kit, "This boot", !c.pages.logs_older).clicked() && c.pages.logs_older {
+            act = Some(Box::new(|c: &mut ControlUi| {
+                c.pages.logs_older = false;
+                c.pages.load_logs(&c.store);
+            }));
+        }
+        if page::chip(ui, kit, if c.store.cx.os == "linux" { "Earlier boots too" } else { "Last 24 hours" }, c.pages.logs_older).clicked()
+            && !c.pages.logs_older
+        {
+            act = Some(Box::new(|c: &mut ControlUi| {
+                c.pages.logs_older = true;
+                c.pages.load_logs(&c.store);
+            }));
+        }
+        ui.add_space(8.0);
+        if page::chip(ui, kit, "Errors and warnings", !c.pages.logs_all).clicked() && c.pages.logs_all {
+            act = Some(Box::new(|c: &mut ControlUi| {
+                c.pages.logs_all = false;
+                c.pages.load_logs(&c.store);
+            }));
+        }
+        if page::chip(ui, kit, "Everything", c.pages.logs_all).clicked() && !c.pages.logs_all {
+            act = Some(Box::new(|c: &mut ControlUi| {
+                c.pages.logs_all = true;
+                c.pages.load_logs(&c.store);
+            }));
+        }
+        ui.add_space(8.0);
+        // Program filter: the busiest ones.
+        let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+        for l in lines.iter().flatten() {
+            *counts.entry(l.source.as_str()).or_default() += 1;
+        }
+        let mut top: Vec<(&str, usize)> = counts.into_iter().collect();
+        top.sort_by(|a, b| b.1.cmp(&a.1));
+        let mut opts: Vec<(Option<String>, String)> = vec![(None, "All programs".into())];
+        opts.extend(top.into_iter().take(40).map(|(s, n)| (Some(s.to_string()), format!("{s} · {n}"))));
+        let mut v = c.pages.logs_source.clone();
+        let refs: Vec<(Option<String>, &str)> = opts.iter().map(|(k, l)| (k.clone(), l.as_str())).collect();
+        if kit.select(ui, "log-source", &mut v, &refs).changed() {
+            act = Some(Box::new(move |c: &mut ControlUi| {
+                c.pages.logs_source = v;
+                c.sel = 0;
+            }));
+        }
+        if c.pages.logs.loading() {
+            ui.spinner();
+        }
+    });
+    if let Some(e) = err {
+        kit.notice(ui, &control_core::text::couldnt("read the system log", &e, "Check that you can read it, then try again."), Tone::Danger);
+    } else if lines.is_none() {
+        for _ in 0..6 {
+            kit.skeleton_row(ui);
+        }
+    } else if rows.is_empty() {
+        kit.empty_state(
+            ui,
+            "check",
+            "Nothing to show",
+            if c.pages.logs_all { "No lines match." } else { "No errors or warnings match. Everything shows the rest." },
+            |_| (),
+        );
+    } else {
+        let area = Rect::from_min_max(ui.cursor().min, egui::pos2(ui.max_rect().right(), full.bottom() - 16.0));
+        ui.painter().rect(area, 10.0, colour(p.panel), egui::Stroke::new(1.0, colour(p.line)), egui::StrokeKind::Inside);
+        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink(1.0)));
+        inner.spacing_mut().item_spacing.y = 0.0;
+        // Column heads.
+        let (hr, _) = inner.allocate_exact_size(Vec2::new(inner.available_width(), 28.0), Sense::hover());
+        inner.painter().rect_filled(hr, egui::CornerRadius { nw: 9, ne: 9, sw: 0, se: 0 }, colour(p.bg));
+        inner.painter().hline(hr.x_range(), hr.bottom() - 0.5, egui::Stroke::new(1.0, colour(p.line)));
+        let cols = [14.0, 112.0, 186.0, 376.0];
+        for (x, t) in cols.iter().zip(["Time", "Level", "Program", "Message"]) {
+            widgets::text(&inner, egui::pos2(hr.left() + x, hr.center().y), egui::Align2::LEFT_CENTER, t, 11.5, 600, colour(p.faint));
+        }
+        let open = c.pages.logs_open;
+        let sel = c.sel;
+        egui::ScrollArea::vertical().id_salt("logs").auto_shrink([false, false]).show_rows(&mut inner, 30.0, rows.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let off = widgets::local_offset();
+            for i in range {
+                let l = &rows[i];
+                let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+                if i == sel {
+                    ui.painter().rect_filled(rect, 0.0, colour(p.accent_soft));
+                    ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 5.0), Vec2::new(2.0, 20.0)), 1.0, colour(p.accent));
+                } else if r.hovered() {
+                    ui.painter().rect_filled(rect, 0.0, colour(p.hover));
+                }
+                ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0, colour(p.line)));
+                let cy = rect.center().y;
+                let t = log_time(l.at_ms, crate::now_ms(), off);
+                widgets::text(ui, egui::pos2(rect.left() + cols[0], cy), egui::Align2::LEFT_CENTER, &t, 12.0, 400, colour(p.faint));
+                let (tone, label) = match l.level {
+                    Level::Critical | Level::Error => (Tone::Danger, if l.crash { "Crash" } else { "Error" }),
+                    Level::Warning => (Tone::Warn, "Warning"),
+                    Level::Info => (Tone::Neutral, "Info"),
+                };
+                let (fg, bg) = kit.tones(tone);
+                let g = ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), arcade_link::design::egui::font_weight(11.0, 600), fg));
+                let pill = Rect::from_min_size(egui::pos2(rect.left() + cols[1], cy - 9.0), Vec2::new(g.size().x + 12.0, 18.0));
+                ui.painter().rect_filled(pill, 5.0, bg);
+                ui.painter().galley(pill.center() - g.size() / 2.0, g, fg);
+                let src = l
+                    .unit
+                    .as_ref()
+                    .filter(|u| !u.is_empty() && !u.contains(&l.source))
+                    .map(|u| format!("{} · {u}", l.source))
+                    .unwrap_or_else(|| l.source.clone());
+                widgets::text(
+                    ui,
+                    egui::pos2(rect.left() + cols[2], cy),
+                    egui::Align2::LEFT_CENTER,
+                    &widgets::fit(ui, &src, 12.5, cols[3] - cols[2] - 12.0),
+                    12.5,
+                    500,
+                    colour(p.text),
+                );
+                let msg_w = rect.right() - 14.0 - (rect.left() + cols[3]);
+                let mut job = egui::text::LayoutJob::single_section(
+                    l.message.replace('\n', " "),
+                    egui::TextFormat::simple(egui::FontId::monospace(11.5), colour(p.muted)),
+                );
+                job.wrap = egui::text::TextWrapping { max_width: msg_w.max(40.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+                let g = ui.fonts_mut(|f| f.layout_job(job));
+                let cut = g.elided;
+                ui.painter().galley(egui::pos2(rect.left() + cols[3], cy - g.size().y / 2.0), g, colour(p.muted));
+                if r.double_clicked() {
+                    act = Some(Box::new(move |c: &mut ControlUi| {
+                        c.sel = i;
+                        c.pages.logs_open = true;
+                    }));
+                } else if r.clicked() {
+                    act = Some(Box::new(move |c: &mut ControlUi| {
+                        c.sel = i;
+                        c.pages.logs_open = false;
+                    }));
+                }
+                if i == sel && open {
+                    egui::Frame::new().fill(colour(p.sunken)).inner_margin(egui::Margin { left: 14, right: 14, top: 8, bottom: 10 }).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new(widgets::date(l.at_ms)).size(11.5).color(colour(p.faint)));
+                        ui.add(egui::Label::new(egui::RichText::new(&l.message).monospace().size(12.0).color(colour(p.text))).wrap().selectable(true));
+                    });
+                } else if cut {
+                    r.on_hover_text("Enter shows the whole line");
+                }
+                if i == sel {
+                    ui.scroll_to_rect(rect, None);
+                }
+            }
+        });
+    }
+    if let Some(f) = act {
+        f(c);
     }
 }
 
@@ -1432,5 +2064,21 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         let _ = std::thread::Builder::new().name("control-setup".into()).spawn(move || {
             let _ = crate::timer::install(&crate::timer::Paths::system(), &s);
         });
+    }
+}
+
+#[cfg(test)]
+mod log_time_tests {
+    use super::log_time;
+
+    #[test]
+    fn today_shows_seconds_earlier_shows_day() {
+        // 2025-10-09 14:03:22 UTC.
+        let at = 1_760_018_602_000;
+        assert_eq!(log_time(at, at + 60_000, 0), "14:03:22");
+        assert_eq!(log_time(at, at + 86_400_000, 0), "9 Oct 14:03");
+        // UTC+2 moves the clock, and midnight crossings move the day.
+        assert_eq!(log_time(at, at, 7200), "16:03:22");
+        assert_eq!(log_time(1_735_689_599_000, 1_760_018_602_000, 0), "31 Dec 23:59");
     }
 }

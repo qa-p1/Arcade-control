@@ -4,6 +4,7 @@
 pub mod health;
 pub mod info;
 pub mod logs;
+pub mod sensors;
 pub mod services;
 pub mod snapshots;
 pub mod startup;
