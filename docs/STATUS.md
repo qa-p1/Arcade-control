@@ -61,6 +61,16 @@ startup code), so its warm show missed 100 ms there; memory and sizes are unchan
 
 Every CI run and every Gates run reprints these in the job summary, and a failed measurement fails the step.
 
+## Owner's machines
+
+Arch, Hyprland, Caelestia (2026-12-09):
+
+| Check | Result |
+|---|---|
+| Tools 1.2.0 (self-updated from 1.1.7) lists Control 1.0.0 as installable, signature verified with the next key | pass |
+| Install Control 1.0.0 through Tools | **fail**: Tools runs `--install --silent --channel stable --no-launch`; 1.0.0 refused `--channel` ("unknown arguments", exit 2). Fix: 1.0.1 (this branch). Gates never ran Tools' exact arguments, and Link's conformance runs only `--install --silent --no-launch`. |
+| LOCAL-PROMPTS A, B, C | not run yet: they need Control installed through Tools (1.0.1) |
+
 ## Released
 
 - **Arcade Control 1.0.0** (2026-12-09): Promote republished the `v1.0.0-rc.5` bytes as stable `v1.0.0`
@@ -116,15 +126,18 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Open PRs
 
-- Arcade-control (this branch): STATUS after Arcade-tools #92.
+- Arcade-control (this branch): 1.0.1, `--install` takes Link's whole install contract (`--channel`, `--keep-download`),
+  and the package checks install with Tools' exact arguments; plus STATUS (folds in #14).
 
 
 ## Next
 
-1. Install Control 1.0.0 through Tools 1.2.0 on the owner's Arch desktop (Tools 1.1.7 can't verify the new key).
-2. The owner's desktop checks in the right-hand column of the LOCAL-PROMPTS table (A, B, C on Linux; D and E on
-   the Windows and Mac machines): any failure there becomes a 1.0.x fix.
-3. Finish the rotation: set the new key on the other apps' repos at their next rotation; drop 960D066D55F93A94 from
+1. Merge this branch, tag `v1.0.1-rc.1`, Release, Gates with previous = `v1.0.0`, Promote `v1.0.1-rc.1`.
+2. Install Control 1.0.1 through Tools 1.2.0 on the owner's Arch desktop, then LOCAL-PROMPTS A, B and C there
+   (D and E on the Windows and Mac machines): any failure becomes a 1.0.x fix.
+3. Link: make conformance install with `--channel stable` too, so every app is checked against Tools' exact
+   arguments (Link SPEC's `--install [--silent] [--no-launch] [--channel C]`).
+4. Finish the rotation: set the new key on the other apps' repos at their next rotation; drop 960D066D55F93A94 from
    Tools one release after that.
 
 ## Open / blocked
