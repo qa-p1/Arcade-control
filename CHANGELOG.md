@@ -24,3 +24,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   - Box's Process Finder, System Information and Folder Size tools open Control;
   - Control announces `app.installed`, `app.removed` and `app.updated`.
 - "Keep ready" (off by default) keeps a hidden copy so the shortcut shows instantly.
+- Snapshots before updates: a snapper pre/post pair, a Timeshift snapshot, a restore point or a Time Machine local
+  snapshot, by the snapshot setting (default: only when a core package changes). Skipped when snap-pac takes one.
+
+### Changed (since rc.2)
+- "Also remove its data" never deletes data outright: Flatpak, Snap, Scoop and Homebrew cask data goes to the
+  Trash or Recycle Bin, and Undo in Activity puts it back.
+- Quitting an app whose process has already exited but not yet been reaped no longer waits for it.
+- On macOS, the elevated part of a job runs without a prompt when Control already runs as root.
