@@ -46,8 +46,6 @@ Name: "{userprograms}\Arcade Control\Arcade Control Apps"; Filename: "{app}\arca
 Name: "{userprograms}\Arcade Control\Arcade Control Processes"; Filename: "{app}\arcade-control.exe"; Parameters: "--toggle processes"; AppUserModelID: "dev.arcade.Control"; IconFilename: "{app}\arcade-control.ico"; Flags: uninsneveruninstall
 
 [Run]
-; Sets the shortcut hotkeys and the daily update task, then exits; never opens a window.
-Filename: "{app}\arcade-control.exe"; Parameters: "--repair"; Flags: runhidden waituntilterminated
 Filename: "{app}\arcade-control.exe"; Flags: nowait postinstall skipifsilent; Description: "Open Arcade Control"
 
 [UninstallRun]
@@ -61,8 +59,15 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
 begin
-  if CurStep = ssPostInstall then ArcadeIntegration(True);
+  if CurStep = ssPostInstall then begin
+    ArcadeIntegration(True);
+    // After the receipt exists: `--repair` sets the shortcut hotkeys, the daily update task and the Link
+    // manifest, then exits; it never opens a window.
+    Exec(ExpandConstant('{app}\arcade-control.exe'), '--repair', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
 end;
 
 // The helper deletes the receipt only when this copy owns it (exit 0); exit 10 leaves a successor's

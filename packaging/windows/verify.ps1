@@ -19,7 +19,11 @@ try {
     foreach ($name in 'Arcade Control Apps', 'Arcade Control Processes') {
         $lnk = Join-Path $folder "$name.lnk"
         if (!(Test-Path $lnk)) { throw "Install did not create $name" }
-        if (!$shell.CreateShortcut($lnk).Hotkey) { throw "$name has no hotkey" }
+        if (!$shell.CreateShortcut($lnk).Hotkey) {
+            # Show what --repair (which sets them) says before failing.
+            & $receipt.path --repair 2>&1 | Write-Output
+            throw "$name has no hotkey"
+        }
     }
     schtasks /Query /TN 'Arcade Control updates' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Install did not create the daily update task' }
