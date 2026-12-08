@@ -23,7 +23,7 @@ use control_system::startup::Item;
 use eframe::egui::{self, Key, Rect, Sense, Ui, Vec2};
 use serde_json::Value;
 
-use super::widgets::{self, Row};
+use super::widgets;
 use super::{take, ControlUi, Page, Pane};
 use crate::store::Store;
 
@@ -96,6 +96,9 @@ pub struct PagesView {
     pub logs_open: bool,
     /// Rows after filtering (set each frame).
     pub logs_len: usize,
+    /// Activity filter: all, failed only, or can be undone.
+    pub act_filter: ActFilter,
+    pub act_len: usize,
     pub cleanup: Loader<Vec<Finding>>,
     pub info: Loader<Info>,
     pub storage: StorageView,
@@ -293,7 +296,7 @@ impl PagesView {
             Page::Storage => self.storage_len,
             Page::Cleanup => self.cleanup.value.as_ref().map(Vec::len).unwrap_or(0),
             Page::Logs => self.logs_len,
-            Page::Activity => self.entries.len(),
+            Page::Activity => self.act_len,
             _ => 0,
         }
     }
@@ -380,7 +383,7 @@ pub fn hints(p: Page) -> Vec<(&'static str, &'static str)> {
         Page::Cleanup => vec![("Space", "Tick"), ("↵", "Review one"), ("^⇧C", "Clean ticked"), ("^R", "Look again")],
         Page::SysInfo => vec![("^C", "Copy diagnostics")],
         Page::Logs => vec![("↵", "Whole line"), ("^A", "Everything / errors"), ("^E", "Earlier boots"), ("^C", "Copy line")],
-        Page::Activity => vec![("^Z", "Undo")],
+        Page::Activity => vec![("^Z", "Undo"), ("^C", "Copy log"), ("Tab", "Filter")],
         _ => vec![],
     }
 }
@@ -477,10 +480,20 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
             }
         }
         Page::Activity => {
+            let e = activity_rows(c).get(sel).map(|&i| c.pages.entries[i].clone());
             if take(ctx, true, false, Key::Z) {
-                if let Some(e) = c.pages.entries.get(sel).cloned() {
-                    undo(c, &e);
+                if let Some(e) = &e {
+                    undo(c, e);
                 }
+            }
+            if take(ctx, true, false, Key::C) {
+                if let Some(e) = &e {
+                    copy_activity(c, e);
+                }
+            }
+            if take(ctx, false, false, Key::Tab) {
+                c.pages.act_filter = c.pages.act_filter.next();
+                c.sel = 0;
             }
         }
         _ => {}
@@ -596,14 +609,6 @@ pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         Page::Discover => {}
         _ => {}
     }
-}
-
-fn title(ui: &mut Ui, kit: &Kit, t: &str, sub: &str) {
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(t).font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)).color(colour(kit.palette.text)));
-        ui.label(egui::RichText::new(sub).size(12.5).color(colour(kit.palette.muted)));
-    });
-    ui.add_space(8.0);
 }
 
 /// Startup rows after the search and the service filter, in display order.
@@ -1608,7 +1613,11 @@ pub fn log_time(ms: i64, now_ms: i64, offset_s: i64) -> String {
     if day == (now_ms.div_euclid(1000) + offset_s).div_euclid(86_400) {
         return format!("{h:02}:{m:02}:{sec:02}");
     }
-    // Civil date from days since 1970-01-01.
+    format!("{} {h:02}:{m:02}", day_month(day))
+}
+
+/// "9 Oct" from days since 1970-01-01.
+fn day_month(day: i64) -> String {
     let z = day + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -1618,7 +1627,17 @@ pub fn log_time(ms: i64, now_ms: i64, offset_s: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mon = if mp < 10 { mp + 3 } else { mp - 9 };
     const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    format!("{d} {} {h:02}:{m:02}", M[(mon - 1) as usize])
+    format!("{d} {}", M[(mon - 1) as usize])
+}
+
+/// "Today", "Yesterday" or "9 Oct" for the local day of `ms`.
+pub fn day_label(ms: i64, now_ms: i64, offset_s: i64) -> String {
+    let day = (ms.div_euclid(1000) + offset_s).div_euclid(86_400);
+    match (now_ms.div_euclid(1000) + offset_s).div_euclid(86_400) - day {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        _ => day_month(day),
+    }
 }
 
 fn level_label(l: Level) -> &'static str {
@@ -1838,85 +1857,233 @@ fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum ActFilter {
+    #[default]
+    All,
+    Failed,
+    Undoable,
+}
+
+impl ActFilter {
+    fn next(self) -> ActFilter {
+        match self {
+            ActFilter::All => ActFilter::Failed,
+            ActFilter::Failed => ActFilter::Undoable,
+            ActFilter::Undoable => ActFilter::All,
+        }
+    }
+}
+
+/// Indexes into `entries` after the text and chip filters, newest first.
+pub fn activity_filter(entries: &[Entry], q: &str, f: ActFilter) -> Vec<usize> {
+    let q = q.to_lowercase();
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| q.is_empty() || e.title.to_lowercase().contains(&q) || e.summary.to_lowercase().contains(&q))
+        .filter(|(_, e)| match f {
+            ActFilter::All => true,
+            ActFilter::Failed => matches!(e.outcome, Outcome::Failed | Outcome::Partial),
+            ActFilter::Undoable => e.undo.is_some() && !e.undone,
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+fn activity_rows(c: &ControlUi) -> Vec<usize> {
+    activity_filter(&c.pages.entries, &c.query, c.pages.act_filter)
+}
+
+fn activity_icon(kind: &str) -> &'static str {
+    match kind {
+        "install" => "download",
+        "uninstall" => "trash",
+        "update" => "updates",
+        "startup" | "service" => "power",
+        "cleanup" => "sparkle",
+        "storage" => "folder",
+        "permission" => "shield",
+        "snapshot" => "archive",
+        _ => "clock",
+    }
+}
+
+fn duration_text(ms: i64) -> Option<String> {
+    let s = ms / 1000;
+    match s {
+        ..=1 => None,
+        2..=59 => Some(format!("took {s} s")),
+        60..=3599 => Some(format!("took {} min", (s + 30) / 60)),
+        _ => Some(format!("took {} h {} min", s / 3600, s / 60 % 60)),
+    }
+}
+
+fn copy_activity(c: &mut ControlUi, e: &Entry) {
+    let text = format!("{}\n{}\n{}\n\n{}", e.title, widgets::date(e.finished), e.summary, e.log.join("\n"));
+    if arboard::Clipboard::new().and_then(|mut cb| cb.set_text(text)).is_ok() {
+        c.toasts.push(Toast::copied());
+    }
+}
+
 fn activity(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    use super::page::{self, Btn, Card, Item as PItem, Lead};
     let p = kit.palette;
     if c.pages.entries.is_empty() {
         c.pages.entries = control_core::activity::Log::new(&c.store.dirs.activity()).entries();
     }
-    title(ui, kit, "Activity", "Everything Control did in the last 90 days");
-    if c.pages.entries.is_empty() {
-        kit.empty_state(ui, "clock", "Nothing yet", "Installs, removals, updates and changes show here with their full log.", |_| ());
-        return;
+    let rows = activity_rows(c);
+    c.pages.act_len = rows.len();
+    if c.sel >= rows.len() && !rows.is_empty() {
+        c.sel = rows.len() - 1;
     }
-    let q = c.query.to_lowercase();
-    let mut undo_e = None;
-    let mut pick = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        for (i, e) in c.pages.entries.iter().enumerate() {
-            if !q.is_empty() && !e.title.to_lowercase().contains(&q) {
-                continue;
+    let sel_e = rows.get(c.sel).map(|&i| c.pages.entries[i].clone());
+    let failed = c.pages.entries.iter().filter(|e| matches!(e.outcome, Outcome::Failed | Outcome::Partial)).count();
+    let undoable = c.pages.entries.iter().filter(|e| e.undo.is_some() && !e.undone).count();
+    let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
+    let (now, off) = (crate::now_ms(), widgets::local_offset());
+    page::scroll(ui, "activity", |ui| {
+        let n = c.pages.entries.len();
+        let sub = format!("Everything Control changed, kept for 90 days · {n} {}", if n == 1 { "action" } else { "actions" });
+        page::head(ui, kit, "Activity", &sub, |ui| {
+            let can = sel_e.as_ref().is_some_and(|e| e.undo.is_some() && !e.undone);
+            let label = if matches!(sel_e.as_ref().and_then(|e| e.undo.as_ref()), Some(Undo::Snapshot { .. })) { "Roll back" } else { "Undo" };
+            if page::btn(ui, kit, label, Btn::Default, Some("⌃Z"), can, false).clicked() {
+                let e = sel_e.clone().unwrap();
+                act = Some(Box::new(move |c: &mut ControlUi| undo(c, &e)));
             }
-            let (badge, tone) = match e.outcome {
-                Outcome::Ok => ("Done", Tone::Ok),
-                Outcome::Failed => ("Failed", Tone::Danger),
-                Outcome::Cancelled => ("Stopped", Tone::Neutral),
-                Outcome::Partial => ("Partly done", Tone::Warn),
-            };
-            let r = widgets::row(
+            if page::btn(ui, kit, "Copy log", Btn::Default, Some("⌃C"), sel_e.is_some(), false).clicked() {
+                let e = sel_e.clone().unwrap();
+                act = Some(Box::new(move |c: &mut ControlUi| copy_activity(c, &e)));
+            }
+        });
+        if c.pages.entries.is_empty() {
+            kit.empty_state(
                 ui,
-                kit,
-                &Row {
-                    title: &e.title,
-                    subtitle: &e.summary,
-                    badge: Some((badge, tone)),
-                    chip: None,
-                    right: widgets::when(e.finished),
-                    right_prefix: None,
-                    running: false,
-                    selected: i == c.sel,
-                    marked: false,
-                    progress: None,
-                },
-                52.0,
+                "clock",
+                "Nothing yet",
+                "Installs, removals, updates and changes show here with their full log, and most can be undone.",
+                |_| (),
             );
-            if r.clicked() {
-                pick = Some(i);
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for (f, label) in [
+                (ActFilter::All, format!("All · {n}")),
+                (ActFilter::Failed, format!("Failed · {failed}")),
+                (ActFilter::Undoable, format!("Can be undone · {undoable}")),
+            ] {
+                if page::chip(ui, kit, &label, c.pages.act_filter == f).clicked() {
+                    act = Some(Box::new(move |c: &mut ControlUi| {
+                        c.pages.act_filter = f;
+                        c.sel = 0;
+                    }));
+                }
             }
-            if i == c.sel {
-                ui.horizontal(|ui| {
-                    ui.add_space(54.0);
-                    if e.undo.is_some() && !e.undone {
-                        let label = if matches!(e.undo, Some(Undo::Snapshot { .. })) { "Roll back" } else { "Undo" };
-                        if kit.button_state(ui, label, ButtonKind::Default, true, false, true).clicked() {
-                            undo_e = Some(e.clone());
-                        }
-                    }
-                    if e.undone {
-                        ui.label(egui::RichText::new("Undone").size(12.0).color(colour(p.muted)));
-                    }
-                });
-                kit.disclosure(ui, ("log", &e.id), "Log", |ui| {
-                    for l in e.log.iter().take(400) {
-                        ui.label(egui::RichText::new(l).monospace().size(11.0));
-                    }
-                });
+        });
+        if rows.is_empty() {
+            kit.empty_state(ui, "check", "Nothing here", "No actions match.", |_| ());
+            return;
+        }
+        // One group per local day.
+        let mut days: Vec<(String, Vec<(usize, usize)>)> = Vec::new();
+        for (pos, &i) in rows.iter().enumerate() {
+            let d = day_label(c.pages.entries[i].finished, now, off);
+            match days.last_mut() {
+                Some((l, v)) if *l == d => v.push((pos, i)),
+                _ => days.push((d, vec![(pos, i)])),
             }
         }
+        for (day, items) in &days {
+            let note = format!("{} {}", items.len(), if items.len() == 1 { "action" } else { "actions" });
+            page::group(ui, kit, Some((day, &note)), |ui| {
+                for (k, &(pos, i)) in items.iter().enumerate() {
+                    let e = &c.pages.entries[i];
+                    let last = k + 1 == items.len();
+                    let selected = pos == c.sel;
+                    let (badge, icon_c) = match e.outcome {
+                        _ if e.undone => (Some(("Undone", Tone::Neutral)), colour(p.muted)),
+                        Outcome::Ok => (None, colour(p.accent)),
+                        Outcome::Failed => (Some(("Failed", Tone::Danger)), colour(kit.ink.danger)),
+                        Outcome::Cancelled => (Some(("Stopped", Tone::Neutral)), colour(p.muted)),
+                        Outcome::Partial => (Some(("Partly done", Tone::Warn)), colour(kit.ink.warn)),
+                    };
+                    let mut it = PItem::new(&e.title);
+                    it.lead = Lead::Icon(activity_icon(&e.kind), icon_c);
+                    it.badge = badge;
+                    it.sub = vec![(if e.summary.is_empty() { e.title.clone() } else { e.summary.clone() }, None)];
+                    let at = log_time(e.finished, now, off);
+                    it.right = Some(at.rsplit(' ').next().unwrap_or(&at)[..5].to_string());
+                    it.right_sub = duration_text(e.finished - e.started).map(|d| (d, colour(p.faint)));
+                    it.selected = selected;
+                    it.last = last && !selected;
+                    it.height = 56.0;
+                    let out = page::item(ui, kit, &it, 0.0, |_| ());
+                    if out.row.clicked() {
+                        act = Some(Box::new(move |c: &mut ControlUi| c.sel = pos));
+                    }
+                    if selected {
+                        ui.scroll_to_rect(out.row.rect, None);
+                        egui::Frame::new().inner_margin(egui::Margin { left: 60, right: 16, top: 4, bottom: 14 }).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = 8.0;
+                            match &e.undo {
+                                Some(u) if !e.undone => {
+                                    let how = match u {
+                                        Undo::Trash { paths } => format!(
+                                            "Undo puts {} back from the Trash.",
+                                            if paths.len() == 1 { "the file".to_string() } else { format!("{} items", paths.len()) }
+                                        ),
+                                        Undo::Snapshot { tool, .. } => {
+                                            format!("Roll back restores the {tool} snapshot taken before this update; a restart finishes it.")
+                                        }
+                                        Undo::Startup { enabled, .. } => format!("Undo turns it {} again.", if *enabled { "off" } else { "on" }),
+                                        Undo::Service { enabled, .. } => {
+                                            format!("Undo {} it at boot again.", if *enabled { "stops starting" } else { "starts" })
+                                        }
+                                        Undo::Permission { .. } => "Undo resets its permissions to what the app asked for.".into(),
+                                    };
+                                    page::note(ui, kit, &how);
+                                }
+                                _ if e.undone => page::note(ui, kit, "This was undone."),
+                                _ => page::note(ui, kit, "Nothing to undo; the log shows exactly what ran."),
+                            }
+                            if e.log.is_empty() {
+                                return;
+                            }
+                            page::card(ui, kit, Card::Sunken, |ui| {
+                                egui::ScrollArea::vertical().id_salt(("act-log", &e.id)).max_height(220.0).stick_to_bottom(true).show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    let start = e.log.len().saturating_sub(400);
+                                    if start > 0 {
+                                        ui.label(
+                                            egui::RichText::new(format!("… {start} earlier lines; Copy log has them all")).size(11.5).color(colour(p.faint)),
+                                        );
+                                    }
+                                    let text = e.log[start..].join("\n");
+                                    ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(11.5).color(colour(p.text))).wrap().selectable(true));
+                                });
+                            });
+                        });
+                    }
+                }
+            });
+        }
     });
-    if let Some(i) = pick {
-        c.sel = i;
-    }
-    if let Some(e) = undo_e {
-        undo(c, &e);
+    if let Some(f) = act {
+        f(c);
     }
 }
 
 fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
-    let p = kit.palette;
     let mut changed = false;
     let mut timer = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    let config_dir = c.store.dirs.config.display().to_string();
+    super::page::scroll(ui, "settings", |ui| {
         ui.set_max_width(arcade_link::design::size::SETTINGS_WIDTH);
+        super::page::head(ui, kit, "Settings", "Changes save as you make them", |_| ());
+        ui.spacing_mut().item_spacing.y = 4.0;
         let s = &mut c.store.settings;
         kit.section_head(ui, "Appearance");
         kit.list(ui, |ui| {
@@ -1989,21 +2156,29 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                     changed = true;
                 }
             });
-            kit.row(ui, "Recommended source order", "Installs offer sources in this order", |ui| {
-                ui.label(
-                    egui::RichText::new(s.source_order.iter().take(4).map(|x| x.label()).collect::<Vec<_>>().join(" → ")).size(12.0).color(colour(p.muted)),
-                );
-            });
+            kit.row(ui, "Recommended source order", "When an app is in more than one place, installs suggest the first one", |_| ());
             let order = s.source_order.clone();
+            let n = order.len();
             for (i, src) in order.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
-                    ui.label(egui::RichText::new(format!("{}. {}", i + 1, src.label())).size(12.5));
-                    if i > 0 && kit.icon_button(ui, "chevronLeft", "Move up").clicked() {
+                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
+                let pal = kit.palette;
+                ui.painter().hline(r.x_range(), r.top() + 0.5, egui::Stroke::new(1.0, colour(pal.line)));
+                widgets::text(ui, egui::pos2(r.left() + 14.0, r.center().y), egui::Align2::LEFT_CENTER, &format!("{}", i + 1), 12.0, 500, colour(pal.faint));
+                widgets::text(ui, egui::pos2(r.left() + 36.0, r.center().y), egui::Align2::LEFT_CENTER, src.label(), 13.0, 500, colour(pal.text));
+                let mut cell =
+                    ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(Vec2::new(10.0, 2.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
+                cell.spacing_mut().item_spacing.x = 4.0;
+                let ui = &mut cell;
+                {
+                    if super::page::btn(ui, kit, "↓", super::page::Btn::Ghost, None, i + 1 < n, true).on_hover_text("Move down").clicked() {
+                        s.source_order.swap(i, i + 1);
+                        changed = true;
+                    }
+                    if super::page::btn(ui, kit, "↑", super::page::Btn::Ghost, None, i > 0, true).on_hover_text("Move up").clicked() {
                         s.source_order.swap(i, i - 1);
                         changed = true;
                     }
-                });
+                }
             }
         });
         kit.section_head(ui, "Protected packages");
@@ -2055,6 +2230,15 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 changed = true;
             }
         });
+        kit.section_head(ui, "About");
+        kit.list(ui, |ui| {
+            kit.row(ui, &format!("Arcade Control {}", crate::VERSION), "Updates are signed, and checked before they install", |_| ());
+            kit.row(ui, "Your settings and activity", &config_dir, |ui| {
+                if kit.button_state(ui, "Copy path", ButtonKind::Ghost, true, false, true).clicked() {
+                    ui.ctx().copy_text(config_dir.clone());
+                }
+            });
+        });
     });
     if changed {
         c.store.save_settings();
@@ -2080,5 +2264,31 @@ mod log_time_tests {
         // UTC+2 moves the clock, and midnight crossings move the day.
         assert_eq!(log_time(at, at, 7200), "16:03:22");
         assert_eq!(log_time(1_735_689_599_000, 1_760_018_602_000, 0), "31 Dec 23:59");
+    }
+
+    #[test]
+    fn day_labels() {
+        let at = 1_760_018_602_000;
+        assert_eq!(super::day_label(at, at, 0), "Today");
+        assert_eq!(super::day_label(at, at + 86_400_000, 0), "Yesterday");
+        assert_eq!(super::day_label(at, at + 3 * 86_400_000, 0), "9 Oct");
+    }
+
+    #[test]
+    fn activity_filters() {
+        use super::{activity_filter, ActFilter};
+        use control_core::activity::{Entry, Outcome, Undo};
+        let mut a = Entry::new("a", "Uninstall Slack", "uninstall", 0);
+        a.undo = Some(Undo::Trash { paths: vec![] });
+        let mut b = Entry::new("b", "Install obs-studio-git", "install", 0);
+        b.outcome = Outcome::Failed;
+        let mut d = Entry::new("d", "Uninstall Zoom", "uninstall", 0);
+        d.undo = Some(Undo::Trash { paths: vec![] });
+        d.undone = true;
+        let all = [a, b, d];
+        assert_eq!(activity_filter(&all, "", ActFilter::All), vec![0, 1, 2]);
+        assert_eq!(activity_filter(&all, "", ActFilter::Failed), vec![1]);
+        assert_eq!(activity_filter(&all, "", ActFilter::Undoable), vec![0]);
+        assert_eq!(activity_filter(&all, "zoom", ActFilter::All), vec![2]);
     }
 }
