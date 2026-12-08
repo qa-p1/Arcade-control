@@ -291,7 +291,8 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
     };
     if let Some(g) = &g {
         let expanded = c.procs.expanded.contains(&g.key);
-        if take(ctx, false, false, Key::ArrowRight) && !expanded {
+        let many = g.pids.len() > 1;
+        if take(ctx, false, false, Key::ArrowRight) && !expanded && many {
             c.procs.expanded.insert(g.key.clone());
         }
         if take(ctx, false, false, Key::ArrowLeft) && expanded {
@@ -302,7 +303,7 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
                 }
             }
         }
-        if take(ctx, false, false, Key::Enter) && !c.procs.expanded.remove(&g.key) {
+        if take(ctx, false, false, Key::Enter) && !c.procs.expanded.remove(&g.key) && many {
             c.procs.expanded.insert(g.key.clone());
         }
         let force = take(ctx, false, true, Key::Delete);
@@ -559,22 +560,13 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                     paint_sel(ui, kit, rect, selected, r.hovered());
                     let tile = Rect::from_min_size(Pos2::new(rect.left() + 12.0, rect.center().y - 14.0), Vec2::splat(28.0));
                     widgets::letter_tile(ui, tile, &g.name, 28.0);
-                    let exp = if c.procs.expanded.contains(&g.key) {
-                        "▾ "
-                    } else if g.pids.len() > 1 {
-                        "▸ "
-                    } else {
-                        ""
-                    };
-                    widgets::text(
-                        ui,
-                        Pos2::new(tile.right() + 10.0, rect.center().y - 8.0),
-                        Align2::LEFT_CENTER,
-                        &format!("{exp}{}", g.name),
-                        13.0,
-                        500,
-                        colour(p.text),
-                    );
+                    let mut tx = tile.right() + 10.0;
+                    if g.pids.len() > 1 {
+                        let icon = if c.procs.expanded.contains(&g.key) { "chevronDown" } else { "chevronRight" };
+                        kit.paint_icon_sized(ui, icon, Pos2::new(tx + 6.0, rect.center().y - 8.0), 12.0, colour(p.muted));
+                        tx += 16.0;
+                    }
+                    widgets::text(ui, Pos2::new(tx, rect.center().y - 8.0), Align2::LEFT_CENTER, &g.name, 13.0, 500, colour(p.text));
                     let mut sub = match g.pids.as_slice() {
                         [one] => match c.procs.proc(*one) {
                             Some(pr) if !pr.name.eq_ignore_ascii_case(&g.name) => format!("{} · PID {one}", pr.name),

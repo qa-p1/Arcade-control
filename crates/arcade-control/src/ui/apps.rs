@@ -674,28 +674,45 @@ pub fn review_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                         kit.notice(ui, w, Tone::Danger);
                     }
                     let fx = &plan.effects;
+                    // name … size, sizes right-aligned, one line each.
+                    let line = |ui: &mut Ui, name: &str, size: Option<String>, strong: bool| {
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+                        let size_w = size
+                            .as_ref()
+                            .map(|s| {
+                                widgets::text(
+                                    ui,
+                                    egui::pos2(rect.right(), rect.center().y),
+                                    egui::Align2::RIGHT_CENTER,
+                                    s,
+                                    12.5,
+                                    if strong { 600 } else { 400 },
+                                    colour(if strong { p.text } else { p.muted }),
+                                )
+                                .width()
+                            })
+                            .unwrap_or(0.0);
+                        let n = widgets::fit(ui, name, 12.5, rect.width() - size_w - 16.0);
+                        widgets::text(ui, rect.left_center(), egui::Align2::LEFT_CENTER, &n, 12.5, if strong { 600 } else { 400 }, colour(p.text));
+                    };
                     let list = |ui: &mut Ui, label: &str, items: &[(String, Option<u64>)]| {
                         if items.is_empty() {
                             return;
                         }
                         widgets::caption(ui, kit, label);
                         for (n, s) in items {
-                            ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(n).size(12.5));
-                                if let Some(s) = s {
-                                    ui.label(egui::RichText::new(fsize(*s)).size(12.0).color(colour(p.muted)));
-                                }
-                            });
+                            line(ui, n, s.map(fsize), false);
                         }
                         ui.add_space(4.0);
                     };
                     list(ui, "Removes", &fx.removes);
                     list(ui, "Also removes (no longer needed)", &fx.also_removes);
                     list(ui, "Installs", &fx.installs);
-                    if fx.freed > 0 {
-                        widgets::field(ui, kit, "Frees", &fsize(fx.freed as u64), false);
-                    } else if fx.freed < 0 {
-                        widgets::field(ui, kit, "Uses", &fsize((-fx.freed) as u64), false);
+                    if fx.freed != 0 {
+                        let y = ui.cursor().top();
+                        ui.painter().hline(ui.max_rect().x_range(), y, egui::Stroke::new(1.0, colour(p.line)));
+                        ui.add_space(2.0);
+                        line(ui, if fx.freed > 0 { "Frees" } else { "Uses" }, Some(fsize(fx.freed.unsigned_abs())), true);
                     }
                     if !fx.quits.is_empty() {
                         widgets::field(ui, kit, "Running", &format!("Quits {} first", fx.quits.join(", ")), false);
@@ -706,19 +723,23 @@ pub fn review_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                         if kit.checkbox(ui, &mut d, "Also remove its data (D)").changed() {
                             toggle_data = true;
                         }
-                        for (path, sz) in &fx.data {
-                            ui.horizontal(|ui| {
-                                ui.add_space(26.0);
-                                ui.label(egui::RichText::new(path.display().to_string()).monospace().size(11.5).color(colour(p.muted)));
-                                ui.label(egui::RichText::new(fsize(*sz)).size(11.5).color(colour(p.faint)));
-                            });
-                        }
-                        if r.data {
-                            ui.horizontal(|ui| {
-                                ui.add_space(26.0);
-                                ui.label(egui::RichText::new("Goes to Trash").size(11.5).color(colour(p.faint)));
-                            });
-                        }
+                        let home = std::env::var("HOME").unwrap_or_default();
+                        egui::Frame::new().inner_margin(egui::Margin { left: 26, right: 0, top: 0, bottom: 0 }).show(ui, |ui| {
+                            for (path, sz) in &fx.data {
+                                let shown = path.display().to_string();
+                                let shown = match shown.strip_prefix(&home) {
+                                    Some(rest) if !home.is_empty() => format!("~{rest}"),
+                                    _ => shown,
+                                };
+                                line(ui, &shown, Some(fsize(*sz)), false);
+                            }
+                            let note = match (r.data, fx.data.is_empty()) {
+                                (true, _) => "Its data goes to the Trash; Activity can put it back.",
+                                (false, true) => "Its settings and caches stay unless you tick this.",
+                                (false, false) => "These stay unless you tick this.",
+                            };
+                            ui.label(egui::RichText::new(note).size(11.5).color(colour(p.faint)));
+                        });
                     }
                     // AUR first install: the whole PKGBUILD; updates: the diff (decision 19).
                     if !plan.review.dry_run.is_empty() {
@@ -741,7 +762,8 @@ pub fn review_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                         resp.request_focus();
                     }
                 });
-                ui.add_space(10.0);
+                // The buttons sit at the bottom of the pane, where Enter and Esc are expected.
+                ui.add_space((ui.available_height() - 44.0).max(10.0));
                 let ready = plan.review.confirm_name.as_ref().is_none_or(|n| r.typed.trim() == n);
                 let label = if plan.title.starts_with("Uninstall") || plan.title.starts_with("Remove") {
                     "Uninstall ↵"
