@@ -41,16 +41,19 @@ Every CI run reprints these in the package job's summary. Gates reprints them fo
 - Arcade-Link #100: Link 1.3.0 (Control's id, on-demand profile, PERF-1 row, Control in the ecosystem e2e), tagged
   `v1.3.0` (c8ccb52). Control pins it.
 - Arcade-catalog #30: the `arcade.control` entry, icon and uninstall data folders.
+- Arcade-box #81 (13857c1): Process Finder, System Information and Folder Size Analyzer hand off to Control
+  (DECISIONS C15); Duplicate Finder stays in Box.
+- Arcade-tools #90 (db0fa1d): Link 1.3.0, Control in the tray (on demand), the system-updates dot.
 
 ## Open PRs
 
 - Arcade-control #2: Arcade Control 1.0
-- Arcade-box #81: Process Finder, System Information and Folder Size Analyzer hand off to Control
-- Arcade-tools (Link 1.3.0, Control in the tray, system-updates dot)
+- Arcade-Link #101: `app-checks.yml` ran conformance after deleting `.arcade-link`, which broke the setup action's
+  post step (Control's conformance: 24 checks, 0 failed, job red). Fix released as 1.3.1; Control then pins v1.3.1.
 
 ## Next
 
-1. Get #2, Box #81 and the Tools PR green and merge them.
+1. Merge Link #101, tag v1.3.1, move Control to it, get #2 green and merge it.
 2. Tag v1.0.0-rc.1 and run Gates. Then rc.2, with Gates `previous` set to rc.1 for the upgrade path.
 
 ## Open / blocked
