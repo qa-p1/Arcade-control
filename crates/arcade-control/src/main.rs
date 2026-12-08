@@ -26,7 +26,8 @@ fn code(c: i32) -> ExitCode {
 fn status() -> ExitCode {
     let running = handoff::running();
     let s: control_core::cache::UpdatesFile = control_core::files::load(&arcade_control::dirs().updates()).into_inner();
-    println!("{}", serde_json::json!({"app": ID, "version": VERSION, "running": running, "onDemand": true, "updates": s.count}));
+    let ui = if running { handoff::send(&["--status".to_string()]).unwrap_or(serde_json::Value::Null) } else { serde_json::Value::Null };
+    println!("{}", serde_json::json!({"app": ID, "version": VERSION, "running": running, "onDemand": true, "updates": s.count, "ui": ui}));
     if running {
         ExitCode::SUCCESS
     } else {
@@ -140,7 +141,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             // RT-1: the running one takes our command line.
             let a = if args.is_empty() { vec!["--show".to_string()] } else { args.to_vec() };
             return match handoff::send(&a) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(_) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("arcade-control: Couldn't reach the running Arcade Control: {e}");
                     ExitCode::FAILURE
@@ -160,15 +161,20 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     let theme = store.settings.theme.clone();
     let (ui_tx, ui_rx) = channel::<UiCmd>();
     let loc = Locations::discover();
+    let ui_status: Arc<Mutex<serde_json::Value>> = Arc::new(Mutex::new(serde_json::json!({"visible": false})));
     // RT-1 hand-off: Control's own channel, on whatever the Link switch says.
     {
         let tx = Mutex::new(ui_tx.clone());
         let wake = wake.clone();
+        let status = ui_status.clone();
         let handler: handoff::Handler = Arc::new(move |args: Vec<String>| {
+            if args == ["--status"] {
+                return Ok(status.lock().map(|g| g.clone()).unwrap_or_default());
+            }
             let c = link::window_command(&args)?;
             tx.lock().map_err(|_| "ui".to_string())?.send(c).map_err(|_| "the window closed".to_string())?;
             wake();
-            Ok(())
+            Ok(serde_json::Value::Null)
         });
         if let Err(e) = handoff::serve(&instance, handler) {
             eprintln!("arcade-control: Couldn't listen for a second start: {e}");
@@ -186,6 +192,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         server.clone().map(|s| Arc::new(move |e: &str, d: serde_json::Value| s.publish_event(e, d)) as arcade_control::ui::Emit);
     let (queue, job_events) = control_core::jobs::Queue::start(Arc::new(arcade_control::exec::Exec { cx: store.cx.clone() }), wake.clone());
     let mut ui = ControlUi::new(store, queue, job_events, ui_rx, emit);
+    ui.status = ui_status.clone();
     let first = match cmd {
         Cmd::Toggle(p) => UiCmd::Toggle(p),
         Cmd::Show { page, query, path } => UiCmd::Show { page, query, path },
@@ -213,18 +220,17 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             u.opened_at = Some(opened);
             u.first_paint = None;
             u.trimmed = false;
+            u.placed = false;
             // Open from the cache, refresh behind it.
             if !frozen && u.store.scanning == 0 {
                 u.store.rescan(&[]);
             }
         }
-        let size = match slot.borrow().as_ref().map(|u| u.shape) {
-            Some(arcade_control::ui::Shape::Full) => FULL,
-            _ => POPUP,
-        };
+        let shape = slot.borrow().as_ref().map(|u| u.shape).unwrap_or(arcade_control::ui::Shape::Full);
+        let size = if shape == arcade_control::ui::Shape::Full { FULL } else { POPUP };
         let mut vp = egui::ViewportBuilder::default()
             .with_app_id(arcade_control::DESKTOP_ID)
-            .with_title(NAME)
+            .with_title(arcade_control::ui::title_of(shape))
             .with_inner_size(size)
             .with_decorations(size == FULL)
             .with_resizable(size == FULL);
@@ -242,7 +248,6 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                 if let Ok(mut c) = w2.ctx.lock() {
                     *c = Some(cc.egui_ctx.clone());
                 }
-                hotkey::place(size.x, size.y);
                 runtime::trim();
                 let ui = s2.borrow_mut().take();
                 Ok(Box::new(Window { slot: s2.clone(), ui }))
@@ -261,6 +266,10 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             if let Some(fp) = u.first_paint {
                 eprintln!("arcade-control: first paint {} ms", fp.as_millis());
             }
+        }
+        let st = u.status_json(false);
+        if let Ok(mut g) = u.status.lock() {
+            *g = st;
         }
         // Hidden: stop sampling and give memory back (Link W0/W3b) before waiting.
         u.procs.stop();

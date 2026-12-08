@@ -72,11 +72,12 @@ pub fn conflict(shortcut: &str) -> Option<String> {
     None
 }
 
-/// Hyprland: float, size and centre the window that just mapped (runtime
-/// dispatches only; nothing is written to the config, SPEC §5).
+/// Hyprland before Lua configs (< 0.55): float, size and centre the window that
+/// just mapped (runtime dispatches only; nothing is written to the config, SPEC §5).
+/// With Lua configs the keeper's runtime window rule does it ([`hyprland::popup_rule`]).
 pub fn place(width: f32, height: f32) {
     #[cfg(target_os = "linux")]
-    if matches!(mode(), Mode::Hyprland) {
+    if matches!(mode(), Mode::Hyprland) && !hyprland::lua() {
         let pid = std::process::id();
         let batch = format!("dispatch setfloating pid:{pid}; dispatch resizewindowpixel exact {width:.0} {height:.0},pid:{pid}; dispatch centerwindow");
         let _ = arcade_link::process::command("hyprctl").args(["--batch", &batch]).output();
@@ -94,6 +95,7 @@ pub fn keeper(s: &Shortcuts) -> Result<(), String> {
             let apply = {
                 let s = s.clone();
                 move || {
+                    let _ = hyprland::popup_rule();
                     let _ = hyprland::bind(&s.apps, &command("apps"));
                     let _ = hyprland::bind(&s.processes, &command("processes"));
                 }
@@ -292,7 +294,18 @@ pub mod hyprland {
         }
     }
 
-    fn lua() -> bool {
+    /// Lua configs (0.55+): a runtime rule floats, sizes and centres the popups, matched by their
+    /// title ([`crate::ui::title_of`]); the full app is left to the user's own rules.
+    pub fn popup_rule() -> Result<(), String> {
+        if !lua() {
+            return Ok(());
+        }
+        let class = lua_string("^(dev\\.arcade\\.Control)$");
+        let title = lua_string("^(Arcade Control · .+)$");
+        hyprctl(&["eval", &format!("hl.window_rule({{ match = {{ class = {class}, title = {title} }}, float = true, size = \"880 540\", center = true }})")])
+    }
+
+    pub fn lua() -> bool {
         static LUA: OnceLock<bool> = OnceLock::new();
         *LUA.get_or_init(|| hyprctl(&["eval", "return hl ~= nil"]).is_ok())
     }

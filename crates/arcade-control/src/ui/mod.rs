@@ -205,6 +205,12 @@ pub struct ControlUi {
     pub first_paint: Option<Duration>,
     /// Link W0: one trim once the window has settled after each open.
     pub trimmed: bool,
+    /// Hyprland without Lua: placed by runtime dispatch once the window has mapped.
+    pub placed: bool,
+    /// The pane a review or log returns to on Escape (UI-2: review → details → list).
+    back_to_details: bool,
+    /// What `--status` reports about the window (the desktop tests read it).
+    pub status: std::sync::Arc<std::sync::Mutex<serde_json::Value>>,
     pub ctx: Option<Context>,
 }
 
@@ -237,6 +243,9 @@ impl ControlUi {
             opened_at: None,
             first_paint: None,
             trimmed: false,
+            placed: false,
+            back_to_details: false,
+            status: Default::default(),
             ctx: None,
         }
     }
@@ -640,6 +649,32 @@ impl ControlUi {
         }
     }
 
+    /// The window's state for `--status`.
+    pub fn status_json(&self, visible: bool) -> serde_json::Value {
+        let shape = match self.shape {
+            Shape::Popup(Popup::Apps) => "apps",
+            Shape::Popup(Popup::Processes) => "processes",
+            Shape::Full => "full",
+        };
+        let pane = match &self.pane {
+            Pane::Live => "live",
+            Pane::Details => "details",
+            Pane::Review(_) => "review",
+            Pane::Log(_) => "log",
+        };
+        serde_json::json!({
+            "visible": visible,
+            "shape": shape,
+            "page": self.page.slug(),
+            "query": self.query,
+            "pane": pane,
+            "rows": self.list_len(),
+            "selected": self.sel,
+            "marks": self.marks.len(),
+            "jobs": self.running_jobs(),
+        })
+    }
+
     fn list_len(&self) -> usize {
         match self.page {
             Page::Installed | Page::Discover => self.apps.items.len(),
@@ -653,6 +688,10 @@ impl ControlUi {
     /// clear marks, full → popup, then close.
     pub fn escape(&mut self) {
         match &self.pane {
+            Pane::Review(_) | Pane::Log(_) if self.back_to_details => {
+                self.pane = Pane::Details;
+                return;
+            }
             Pane::Review(_) | Pane::Log(_) | Pane::Details => {
                 self.pane = Pane::Live;
                 return;
@@ -703,6 +742,7 @@ impl ControlUi {
             ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(Vec2::splat(f32::INFINITY)));
         }
         ctx.send_viewport_cmd(ViewportCommand::Decorations(resizable));
+        ctx.send_viewport_cmd(ViewportCommand::Title(title_of(self.shape).into()));
         if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(Pos2::new(((m.x - size.x) / 2.0).max(0.0), ((m.y - size.y) / 2.0).max(0.0))));
         }
@@ -716,6 +756,11 @@ impl ControlUi {
             self.command(c);
         }
         self.apply_shape(ctx);
+        match self.pane {
+            Pane::Details => self.back_to_details = true,
+            Pane::Live => self.back_to_details = false,
+            _ => {}
+        }
         self.keys(ctx);
         let kit = theme::kit_ctx(ctx);
         let visible_procs = self.page == Page::Processes;
@@ -741,12 +786,21 @@ impl ControlUi {
         if let (Some(at), None) = (self.opened_at, self.first_paint) {
             self.first_paint = Some(at.elapsed());
         }
+        if !self.placed && self.first_paint.is_some() {
+            self.placed = true;
+            let size = if self.shape == Shape::Full { FULL } else { POPUP };
+            std::thread::spawn(move || crate::hotkey::place(size.x, size.y));
+        }
         if !self.trimmed && self.opened_at.is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {
             self.trimmed = true;
             arcade_link::runtime::trim();
         }
         // Live surfaces: the sampler wakes us; jobs wake us; a slow tick for clocks.
         ctx.request_repaint_after(Duration::from_millis(if self.running_jobs() > 0 { 250 } else { 1000 }));
+        let st = self.status_json(!self.close);
+        if let Ok(mut g) = self.status.lock() {
+            *g = st;
+        }
         if self.close {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -1091,6 +1145,15 @@ fn notify_if_hidden(hidden: bool, e: &Entry) {
 }
 
 /// Removes one key press (Ctrl matches Ctrl or ⌘).
+/// The window title per shape. Popups carry their own (Hyprland's runtime window rule floats and sizes them by it).
+pub fn title_of(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Popup(Popup::Apps) => "Arcade Control · Apps",
+        Shape::Popup(Popup::Processes) => "Arcade Control · Processes",
+        Shape::Full => crate::NAME,
+    }
+}
+
 pub fn take(ctx: &Context, ctrl: bool, shift: bool, key: Key) -> bool {
     ctx.input_mut(|i| {
         let mut hit = false;

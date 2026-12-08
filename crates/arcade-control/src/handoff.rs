@@ -40,6 +40,8 @@ struct Answer {
     ok: bool,
     #[serde(default)]
     error: String,
+    #[serde(default)]
+    data: serde_json::Value,
 }
 
 /// Held for the life of the process that owns the window.
@@ -98,7 +100,7 @@ pub fn running() -> bool {
     matches!(runtime::acquire_instance(&instance_dir(), "control"), Ok(None))
 }
 
-pub type Handler = Arc<dyn Fn(Vec<String>) -> Result<(), String> + Send + Sync>;
+pub type Handler = Arc<dyn Fn(Vec<String>) -> Result<serde_json::Value, String> + Send + Sync>;
 
 /// Listens for hand-offs on one accept thread.
 pub fn serve(inst: &Instance, handler: Handler) -> std::io::Result<()> {
@@ -126,11 +128,11 @@ fn answer(conn: Stream, token: &str, handler: Handler) {
     }
     let a = match serde_json::from_str::<Request>(&line) {
         Ok(r) if constant_eq(r.token.as_bytes(), token.as_bytes()) => match handler(r.args) {
-            Ok(()) => Answer { ok: true, error: String::new() },
-            Err(e) => Answer { ok: false, error: e },
+            Ok(data) => Answer { ok: true, error: String::new(), data },
+            Err(e) => Answer { ok: false, error: e, data: serde_json::Value::Null },
         },
-        Ok(_) => Answer { ok: false, error: "denied".into() },
-        Err(e) => Answer { ok: false, error: format!("bad request: {e}") },
+        Ok(_) => Answer { ok: false, error: "denied".into(), data: serde_json::Value::Null },
+        Err(e) => Answer { ok: false, error: format!("bad request: {e}"), data: serde_json::Value::Null },
     };
     let mut out = serde_json::to_string(&a).unwrap_or_default();
     out.push('\n');
@@ -153,13 +155,13 @@ fn send_once(args: &[String]) -> std::io::Result<Answer> {
     serde_json::from_str(&reply).map_err(std::io::Error::other)
 }
 
-/// Sends `args` to the running instance. Retries for about a second: the
-/// holder may still be starting its listener.
-pub fn send(args: &[String]) -> Result<(), String> {
+/// Sends `args` to the running instance and returns its answer. Retries for
+/// about a second: the holder may still be starting its listener.
+pub fn send(args: &[String]) -> Result<serde_json::Value, String> {
     let mut last = String::new();
     for _ in 0..20 {
         match send_once(args) {
-            Ok(a) if a.ok => return Ok(()),
+            Ok(a) if a.ok => return Ok(a.data),
             Ok(a) => return Err(a.error),
             Err(e) => last = e.to_string(),
         }
@@ -183,7 +185,7 @@ mod tests {
         assert!(running());
         let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
         let tx = std::sync::Mutex::new(tx);
-        serve(&inst, Arc::new(move |a| tx.lock().unwrap().send(a).map_err(|e| e.to_string()))).unwrap();
+        serve(&inst, Arc::new(move |a| tx.lock().unwrap().send(a).map(|_| serde_json::Value::Null).map_err(|e| e.to_string()))).unwrap();
         send(&["--toggle".into(), "apps".into()]).unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), vec!["--toggle".to_string(), "apps".into()]);
         // A wrong token is refused.

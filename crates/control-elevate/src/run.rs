@@ -65,8 +65,18 @@ mod imp {
 
     pub fn elevated(ops: &[Op], log: &mut dyn FnMut(&str), cancel: &AtomicBool) -> Outcome {
         let script = crate::compose_script(ops, &crate::resolve).map_err(|e| e.0)?;
-        let pkexec = crate::system_binary(&["/usr/bin/pkexec", "/bin/pkexec"]).map_err(|e| e.0)?;
         let sh = crate::system_binary(&["/usr/bin/sh", "/bin/sh"]).map_err(|e| e.0)?;
+        // Already root (a container, a root session): the same allow-listed script, without a prompt.
+        // SAFETY: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            let mut cmd = arcade_link::process::command(&sh);
+            cmd.arg("-c").arg(&script);
+            return match stream(cmd, log, cancel)? {
+                0 => Ok(()),
+                n => Err(format!("exited with {n}")),
+            };
+        }
+        let pkexec = crate::system_binary(&["/usr/bin/pkexec", "/bin/pkexec"]).map_err(|e| e.0)?;
         let mut cmd = arcade_link::process::command(&pkexec);
         cmd.arg(&sh).arg("-c").arg(&script);
         log("Waiting for your password…");
@@ -106,8 +116,18 @@ mod imp {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    pub fn elevated(ops: &[Op], log: &mut dyn FnMut(&str), _cancel: &AtomicBool) -> Outcome {
+    pub fn elevated(ops: &[Op], log: &mut dyn FnMut(&str), cancel: &AtomicBool) -> Outcome {
         use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        // Already elevated (an administrator shell with UAC off, a CI runner): run them here, no prompt.
+        // SAFETY: IsUserAnAdmin has no preconditions.
+        if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } != 0 {
+            for op in ops {
+                if op.os() != "windows" {
+                    return Err("Refused: not a Windows operation".into());
+                }
+            }
+            return super::run_windows_ops(ops, log, cancel);
+        }
         use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
         use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
@@ -169,6 +189,23 @@ mod imp {
 
 /// The Windows elevated side: `arcade-control.exe --elevated <plan.json>`.
 /// Validates every op again, runs it, and writes the log next to the plan.
+/// Runs validated Windows operations in this (elevated) process.
+#[cfg(windows)]
+fn run_windows_ops(ops: &[Op], log: &mut dyn FnMut(&str), cancel: &AtomicBool) -> Outcome {
+    for op in ops {
+        for argv in crate::windows_argv(op, &registry::uninstall_command).map_err(|e| e.0)? {
+            log(&format!("» {}", argv.join(" ")));
+            let mut cmd = arcade_link::process::command(&argv[0]);
+            cmd.args(&argv[1..]);
+            let code = stream(cmd, log, cancel)?;
+            if code != 0 {
+                return Err(format!("{} exited with {code}", argv[0]));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(windows)]
 pub fn serve_elevated(plan: &std::path::Path) -> i32 {
     let mut lines: Vec<String> = Vec::new();
@@ -181,18 +218,7 @@ pub fn serve_elevated(plan: &std::path::Path) -> i32 {
             }
         }
         let never = AtomicBool::new(false);
-        for op in &ops {
-            for argv in crate::windows_argv(op, &registry::uninstall_command).map_err(|e| e.0)? {
-                lines.push(format!("» {}", argv.join(" ")));
-                let mut cmd = arcade_link::process::command(&argv[0]);
-                cmd.args(&argv[1..]);
-                let code = stream(cmd, &mut |l| lines.push(l.to_string()), &never)?;
-                if code != 0 {
-                    return Err(format!("{} exited with {code}", argv[0]));
-                }
-            }
-        }
-        Ok(())
+        run_windows_ops(&ops, &mut |l| lines.push(l.to_string()), &never)
     })();
     if let Err(e) = &code {
         lines.push(e.clone());
