@@ -12,7 +12,8 @@ hdiutil attach "$IMAGE" -readonly -nobrowse -mountpoint "$TEST_ROOT/mount" >/dev
 export HOME="$TEST_ROOT/home" ARCADE_HOME="$TEST_ROOT/arcade"
 export PATH="$ARCADE_HOME/.local/bin:$PATH"
 ditto "$TEST_ROOT/mount/Arcade Control.app" "$TEST_ROOT/download/Arcade Control.app"
-"$TEST_ROOT/download/Arcade Control.app/Contents/MacOS/arcade-control" --install --silent --no-launch
+# Arcade Tools' exact managed-install arguments.
+"$TEST_ROOT/download/Arcade Control.app/Contents/MacOS/arcade-control" --install --silent --channel stable --no-launch
 APP_BIN="$ARCADE_HOME/Applications/Arcade Control.app/Contents/MacOS/arcade-control"
 [[ -x "$APP_BIN" ]] || APP_BIN="$HOME/Applications/Arcade Control.app/Contents/MacOS/arcade-control"
 "$APP_BIN" --integration-status > "$TEST_ROOT/status.json"

@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-09
+
+### Fixed
+- **Installing Control through Arcade Tools works.** Tools runs a managed install as
+  `--install --silent --channel stable --no-launch`, and 1.0.0 refused `--channel` ("unknown arguments", exit 2), so
+  Tools could download and verify 1.0.0 but not install it. `--install` now takes Link's whole install contract:
+  `--silent`, `--no-launch`, `--channel stable|nightly` (recorded in the install receipt) and `--keep-download`. The
+  package checks in CI and Gates install with Tools' exact arguments.
+
+## [1.0.0] - 2026-12-09
+
 ### Changed (rc.4: every full-app page rebuilt)
 - **Updates:** tick the updates you want; pacman updates tick together, so the system is never half-upgraded. Each
   source says how many password prompts it costs. A snapshot card (when snapper, Timeshift, System Restore or Time
@@ -29,8 +40,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Running dots on Installed went stale outside the Processes page.
 - The process list's expand marker was a glyph the font lacks; single-process rows no longer expand into a copy.
 - Ctrl+Z on Activity could undo a different entry than the one shown while a search was active.
-
-## [1.0.0] - unreleased (release candidates on the test channel)
 
 ### Added
 - **Apps popup** (Linux `Super+U`, Windows `Ctrl+Alt+U`, macOS `⌃⌥U`): every installed app, from every package

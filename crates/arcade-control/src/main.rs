@@ -105,7 +105,7 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Cmd::Install | Cmd::Uninstall { .. } | Cmd::Repair | Cmd::IntegrationStatus => code(installer::command(&cmd)),
+        Cmd::Install { .. } | Cmd::Uninstall { .. } | Cmd::Repair | Cmd::IntegrationStatus => code(installer::command(&cmd)),
         Cmd::Quit => {
             if handoff::running() {
                 code(i32::from(handoff::send(&args).is_err()))

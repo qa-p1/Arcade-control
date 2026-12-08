@@ -43,9 +43,11 @@ def main():
 
         assert run(source, "--integration-status")["receipt"] is None
         assert [p.name for p in (root / "arcade").iterdir()] == ["Downloads"], "read-only status created integration"
-        receipt = run(source, "--install", "--silent", "--no-launch")
+        # Arcade Tools' exact managed-install arguments (Link SPEC: --install [--silent] [--no-launch] [--channel C]).
+        receipt = run(source, "--install", "--silent", "--channel", "stable", "--no-launch")
         installed = Path(receipt["path"])
         assert receipt["method"] == "appimage" and receipt["version"] == VERSION, receipt
+        assert receipt["channel"] == "stable", receipt
         assert not source.exists(), "the downloaded file was not removed"
         assert installed.read_bytes() == artifact.read_bytes()
         integ = receipt["integration"]
