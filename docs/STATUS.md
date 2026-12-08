@@ -36,17 +36,22 @@ Owner's machines (docs/LOCAL-PROMPTS.md A–E): not run yet. 1.0.0 stays on the 
 
 Every CI run reprints these in the package job's summary. Gates reprints them for the published rc.
 
+## Merged
+
+- Arcade-Link #100: Link 1.3.0 (Control's id, on-demand profile, PERF-1 row, Control in the ecosystem e2e), tagged
+  `v1.3.0` (c8ccb52). Control pins it.
+- Arcade-catalog #30: the `arcade.control` entry, icon and uninstall data folders.
+
 ## Open PRs
 
 - Arcade-control #2: Arcade Control 1.0
-- Arcade-Link #100: Link 1.3.0 (Control's id, on-demand profile, PERF-1 row, Control in the ecosystem e2e)
+- Arcade-box #81: Process Finder, System Information and Folder Size Analyzer hand off to Control
+- Arcade-tools (Link 1.3.0, Control in the tray, system-updates dot)
 
 ## Next
 
-1. Get #2 and Link #100 green and merge them. Tag Link v1.3.0, then move Control's pins and workflows to v1.3.0.
-2. Open and merge the Catalog, Box (hand-offs) and Tools (catalog entry, updates dot, shortcut sheet, managing Control) PRs.
-3. Run the ecosystem e2e with Control in the fleet.
-4. Tag v1.0.0-rc.1 and run Gates. Then rc.2, with Gates `previous` set to rc.1 for the upgrade path.
+1. Get #2, Box #81 and the Tools PR green and merge them.
+2. Tag v1.0.0-rc.1 and run Gates. Then rc.2, with Gates `previous` set to rc.1 for the upgrade path.
 
 ## Open / blocked
 
