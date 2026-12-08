@@ -62,6 +62,13 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Merged
 
+- Arcade-Link #102 (8285f7b), tagged `v1.3.2`: the desktop e2e's System packages step has a deadline per apt attempt,
+  a 20 s request timeout and a mirror fallback. A stalled runner mirror had failed Control's rc.4 release twice in a
+  row before any test ran (the `v1.0.0-rc.4` tag exists; nothing was published from it).
+- Arcade-control #9 (8a32ed1): every full-app page rebuilt (CHANGELOG "rc.4"), real bugs fixed, DECISIONS C20–C23, new
+  e2e checks for the Logs and Discover Escape paths (28/28 passed in CI; the Discover review step needs an install
+  offer the demo profile lacks, so it logged a NOTE and did not run).
+
 - Arcade-Link #100: Link 1.3.0 (Control's id, on-demand profile, PERF-1 row, Control in the ecosystem e2e), tagged
   `v1.3.0` (c8ccb52).
 - Arcade-catalog #30: the `arcade.control` entry, icon and uninstall data folders.
@@ -84,10 +91,8 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Open PRs
 
-- Arcade-control #9 (this branch): every full-app page rebuilt for a 9/10 bar (CHANGELOG "rc.4"), real bugs fixed
-  (System info uptime and CPU model, stale running dots, Activity undo picking the wrong row), new desktop e2e checks
-  for the Logs and Discover Escape paths, DECISIONS C20–C23. Merge on green, then tag `v1.0.0-rc.4` and run Gates
-  with previous = `v1.0.0-rc.3`. Screens: the "Control: mockup vs app" artifact.
+- Arcade-control (this branch): pin Link v1.3.2. Merge on green, then tag `v1.0.0-rc.5` and run Gates with
+  previous = `v1.0.0-rc.3`.
 
 ## Next
 
