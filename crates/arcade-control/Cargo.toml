@@ -40,7 +40,7 @@ notify-rust = "=4.17.0"
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 
 [target.'cfg(not(windows))'.dependencies]
-global-hotkey = "0.8"
+global-hotkey = "0.11"
 
 # The keeper's windowless run loop for Carbon hotkeys (eframe doesn't re-export winit).
 [target.'cfg(target_os = "macos")'.dependencies]
