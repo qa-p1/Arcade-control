@@ -1,0 +1,324 @@
+{
+  "schema": 1,
+  "app": "arcade.control",
+  "version": "1.0.0",
+  "groups": [
+    {
+      "title": "Global",
+      "context": "global",
+      "shortcuts": [
+        {
+          "id": "apps",
+          "title": "Show or hide the Apps popup",
+          "keys": {
+            "default": "Super+U",
+            "windows": "Ctrl+Alt+U",
+            "macos": "Ctrl+Alt+U"
+          },
+          "rebindable": true
+        },
+        {
+          "id": "processes",
+          "title": "Show or hide the Processes popup",
+          "keys": {
+            "default": "Shift+Super+U",
+            "windows": "Ctrl+Alt+P",
+            "macos": "Ctrl+Alt+P"
+          },
+          "rebindable": true
+        }
+      ]
+    },
+    {
+      "title": "Everywhere in the window",
+      "context": "window",
+      "shortcuts": [
+        {
+          "id": "move-up",
+          "title": "Select the previous row",
+          "keys": {
+            "default": "Up"
+          }
+        },
+        {
+          "id": "move-down",
+          "title": "Select the next row",
+          "keys": {
+            "default": "Down"
+          }
+        },
+        {
+          "id": "page-up",
+          "title": "Move up one page",
+          "keys": {
+            "default": "PageUp"
+          }
+        },
+        {
+          "id": "page-down",
+          "title": "Move down one page",
+          "keys": {
+            "default": "PageDown"
+          }
+        },
+        {
+          "id": "first",
+          "title": "Select the first row",
+          "keys": {
+            "default": "Home"
+          }
+        },
+        {
+          "id": "last",
+          "title": "Select the last row",
+          "keys": {
+            "default": "End"
+          }
+        },
+        {
+          "id": "grow",
+          "title": "Grow into the full app, or shrink back to the popup",
+          "keys": {
+            "default": "Ctrl+Enter"
+          }
+        },
+        {
+          "id": "job-log",
+          "title": "Show the live log of the running job",
+          "keys": {
+            "default": "Ctrl+L"
+          }
+        },
+        {
+          "id": "section-1",
+          "title": "Open full-app section 1",
+          "keys": {
+            "default": "Ctrl+1"
+          }
+        },
+        {
+          "id": "section-2",
+          "title": "Open full-app section 2",
+          "keys": {
+            "default": "Ctrl+2"
+          }
+        },
+        {
+          "id": "section-3",
+          "title": "Open full-app section 3",
+          "keys": {
+            "default": "Ctrl+3"
+          }
+        },
+        {
+          "id": "section-4",
+          "title": "Open full-app section 4",
+          "keys": {
+            "default": "Ctrl+4"
+          }
+        },
+        {
+          "id": "section-5",
+          "title": "Open full-app section 5",
+          "keys": {
+            "default": "Ctrl+5"
+          }
+        },
+        {
+          "id": "section-6",
+          "title": "Open full-app section 6",
+          "keys": {
+            "default": "Ctrl+6"
+          }
+        },
+        {
+          "id": "section-7",
+          "title": "Open full-app section 7",
+          "keys": {
+            "default": "Ctrl+7"
+          }
+        },
+        {
+          "id": "section-8",
+          "title": "Open full-app section 8",
+          "keys": {
+            "default": "Ctrl+8"
+          }
+        },
+        {
+          "id": "section-9",
+          "title": "Open full-app section 9",
+          "keys": {
+            "default": "Ctrl+9"
+          }
+        },
+        {
+          "id": "back",
+          "title": "One step back; on an empty view, close",
+          "keys": {
+            "default": "Escape"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Apps",
+      "context": "apps",
+      "shortcuts": [
+        {
+          "id": "details",
+          "title": "Details, install an available app, or confirm a review",
+          "keys": {
+            "default": "Enter"
+          }
+        },
+        {
+          "id": "uninstall",
+          "title": "Uninstall review",
+          "keys": {
+            "default": "Delete",
+            "macos": "Shift+Backspace"
+          }
+        },
+        {
+          "id": "mark",
+          "title": "Mark for a batch",
+          "keys": {
+            "default": "Tab"
+          }
+        },
+        {
+          "id": "include-data",
+          "title": "Include the app's data in an uninstall review",
+          "keys": {
+            "default": "D"
+          }
+        },
+        {
+          "id": "source-previous",
+          "title": "Previous source of an available app",
+          "keys": {
+            "default": "Left"
+          }
+        },
+        {
+          "id": "source-next",
+          "title": "Next source of an available app",
+          "keys": {
+            "default": "Right"
+          }
+        },
+        {
+          "id": "update",
+          "title": "Update the selected app",
+          "keys": {
+            "default": "Ctrl+U"
+          }
+        },
+        {
+          "id": "update-all",
+          "title": "Update all",
+          "keys": {
+            "default": "Ctrl+Shift+U"
+          }
+        },
+        {
+          "id": "open",
+          "title": "Open the app",
+          "keys": {
+            "default": "Ctrl+O"
+          }
+        },
+        {
+          "id": "show-all",
+          "title": "Show command-line tools and system packages",
+          "keys": {
+            "default": "Ctrl+H"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Processes",
+      "context": "processes",
+      "shortcuts": [
+        {
+          "id": "expand",
+          "title": "Expand an app into its processes",
+          "keys": {
+            "default": "Right"
+          }
+        },
+        {
+          "id": "collapse",
+          "title": "Collapse back to the app",
+          "keys": {
+            "default": "Left"
+          }
+        },
+        {
+          "id": "toggle",
+          "title": "Expand or collapse",
+          "keys": {
+            "default": "Enter"
+          }
+        },
+        {
+          "id": "quit",
+          "title": "Quit review",
+          "keys": {
+            "default": "Delete"
+          }
+        },
+        {
+          "id": "force-quit",
+          "title": "Force quit review",
+          "keys": {
+            "default": "Shift+Delete"
+          }
+        },
+        {
+          "id": "app-info",
+          "title": "The app's details in Apps",
+          "keys": {
+            "default": "Ctrl+I"
+          }
+        },
+        {
+          "id": "sort",
+          "title": "Sort by CPU, memory, network or name",
+          "keys": {
+            "default": "Ctrl+S"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Storage",
+      "context": "storage",
+      "shortcuts": [
+        {
+          "id": "into",
+          "title": "Into the folder",
+          "keys": {
+            "default": "Enter"
+          }
+        },
+        {
+          "id": "up",
+          "title": "Up one folder",
+          "keys": {
+            "default": "Backspace"
+          }
+        },
+        {
+          "id": "trash",
+          "title": "Move to Trash review",
+          "keys": {
+            "default": "Delete"
+          }
+        }
+      ]
+    }
+  ]
+}

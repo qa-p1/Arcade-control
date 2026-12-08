@@ -69,7 +69,7 @@ fn finish_desktop_metadata(receipt: &Receipt) -> io::Result<()> {
         out.push('\n');
         if section == "[Desktop Entry]" && line == format!("Name={}", crate::NAME) {
             out += &format!(
-                "Comment=Apps, processes, startup, storage and logs in one place\nKeywords=uninstall;install;update;task manager;processes;startup;services;disk;storage;cleanup;system;\nCategories=System;Settings;PackageManager;Monitor;\nStartupWMClass={}\n",
+                "Comment=Apps, processes, startup, storage and logs in one place\nKeywords=uninstall;install;update;task manager;processes;startup;services;disk;storage;cleanup;system;\nCategories=System;PackageManager;Monitor;\nStartupWMClass={}\n",
                 crate::DESKTOP_ID
             );
         }
@@ -117,7 +117,7 @@ pub fn install_copy(environment: &Environment, runtime: &Runtime, channel: &str,
     let _ = fs::remove_dir_all(&stage);
     let receipt = r?;
     finish_desktop_metadata(&receipt)?;
-    after_install();
+    after_install(&receipt);
     Ok(receipt)
 }
 
@@ -170,12 +170,27 @@ pub fn install_copy(environment: &Environment, runtime: &Runtime, channel: &str,
         updated_at: now,
     };
     environment.receipts().write(&receipt)?;
-    after_install();
+    after_install(&receipt);
     Ok(receipt)
 }
 
 /// The daily update check and the shortcut keeper (both per Settings).
-fn after_install() {
+/// The program inside what the receipt points at (a macOS receipt names the bundle).
+fn installed_program(r: &Receipt) -> String {
+    let p = if r.path.extension().is_some_and(|e| e == "app") { r.path.join("Contents/MacOS/arcade-control") } else { r.path.clone() };
+    p.to_string_lossy().into_owned()
+}
+
+fn after_install(r: &Receipt) {
+    let exe = installed_program(r);
+    crate::timer::set_executable(&exe);
+    // An on-demand app shows as installed before it first runs: write its Link manifest now.
+    let mut doc = crate::link::document();
+    doc.manifest.executable = exe;
+    doc.additions.install = Some(r.method);
+    if let Err(e) = arcade_link::manifest::write_document(&arcade_link::Locations::discover(), &doc) {
+        eprintln!("arcade-control: Couldn't write the Arcade Link manifest: {e}");
+    }
     let s: control_core::settings::Settings = control_core::files::load(&crate::dirs().settings()).into_inner();
     if let Err(e) = crate::timer::install(&crate::timer::Paths::system(), &s) {
         eprintln!("arcade-control: {e}");
@@ -208,7 +223,7 @@ pub fn repair(environment: &Environment, runtime: &Runtime) -> io::Result<Receip
         environment.receipts().write(&r)?;
         r
     };
-    after_install();
+    after_install(&r);
     Ok(r)
 }
 

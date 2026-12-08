@@ -115,15 +115,17 @@ pub fn keeper(s: &Shortcuts) -> Result<(), String> {
     }
 }
 
-/// Windows: sets the hotkeys on the Start-menu shortcuts the installer made.
+/// Windows: sets the hotkeys on the two Start-menu shortcuts the installer
+/// made in its folder (`--toggle apps`, `--toggle processes`); Explorer runs
+/// a Start-menu shortcut's hotkey with no process of ours running.
 pub fn set_start_menu(s: &Shortcuts) -> Result<(), String> {
     let lnk = |name: &str, key: &str| {
         format!(
-            "$p=Join-Path ([Environment]::GetFolderPath('Programs')) '{name}.lnk';if(Test-Path $p){{$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.Hotkey='{}';$s.Save()}}",
+            "$p=Join-Path ([Environment]::GetFolderPath('Programs')) 'Arcade Control\\{name}.lnk';if(Test-Path $p){{$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.Hotkey='{}';$s.Save()}}",
             key.replace('\'', "")
         )
     };
-    let script = format!("{};{}", lnk("Arcade Control", &s.apps), lnk("Arcade Control Processes", &s.processes));
+    let script = format!("{};{}", lnk("Arcade Control Apps", &s.apps), lnk("Arcade Control Processes", &s.processes));
     let o = arcade_link::process::command("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).output().map_err(|e| e.to_string())?;
     if o.status.success() {
         Ok(())

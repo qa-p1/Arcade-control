@@ -37,11 +37,15 @@ pub fn manifest() -> Manifest {
     m.name = crate::NAME.into();
     m.actions = actions();
     m.launch.invoke = Some(vec!["--arcade-invoke".into()]);
-    let s = control_core::settings::Shortcuts::defaults(control_core::settings::current_os());
-    m.shortcuts = vec![
-        arcade_link::manifest::Shortcut { id: "control.apps".into(), accelerator: s.apps },
-        arcade_link::manifest::Shortcut { id: "control.processes".into(), accelerator: s.processes },
-    ];
+    // The user's current keys (Tools shows and edits them); ids match docs/user/shortcuts.json.
+    let settings: control_core::settings::Settings = control_core::files::load(&crate::dirs().settings()).into_inner();
+    let norm = |k: &str| arcade_link::accelerator::normalize(k).unwrap_or_else(|_| k.trim().into());
+    for (id, key) in [("apps", &settings.shortcuts.apps), ("processes", &settings.shortcuts.processes)] {
+        if !key.trim().is_empty() {
+            m.shortcuts.push(arcade_link::manifest::Shortcut { id: id.into(), accelerator: norm(key) });
+        }
+    }
+    m.settings.link_enabled = settings.link_enabled;
     m
 }
 
@@ -81,7 +85,79 @@ fn json_result(v: Value, msg: &str) -> Reply {
     Reply::Done(r)
 }
 
+/// How this copy was installed (the manifest's `install`), as Arcade Find decides it.
+pub fn install_method() -> arcade_link::receipt::InstallMethod {
+    use arcade_link::install::{Environment, Runtime, State};
+    use arcade_link::receipt::InstallMethod;
+    let detection = Environment::discover().and_then(|e| Runtime::discover().and_then(|r| arcade_link::install::detect(&e, crate::ID, &r)));
+    match detection {
+        Ok(d) if d.state == State::DevBuild => InstallMethod::Dev,
+        Ok(d) => d
+            .receipt
+            .as_ref()
+            .filter(|_| d.state == State::InstalledHere)
+            .map_or(if d.is_app_image { InstallMethod::Appimage } else { InstallMethod::Manual }, |r| r.method),
+        Err(_) => InstallMethod::Manual,
+    }
+}
+
+/// The manifest with Link 1.2's additions: the app events (Box Flows), docs and install method.
+pub fn document() -> arcade_link::manifest::ManifestDocument {
+    use arcade_link::manifest::{Docs, EventInfo, ManifestAdditions, ManifestDocument};
+    let event = |id: &str, title: &str| EventInfo { id: id.into(), title: title.into(), gives: Some("application/json".into()) };
+    ManifestDocument {
+        manifest: manifest(),
+        additions: ManifestAdditions {
+            events: vec![
+                event("app.installed", "An app was installed"),
+                event("app.removed", "An app was removed"),
+                event("app.updated", "An app was updated"),
+            ],
+            docs: Some(Docs { version: crate::VERSION.into() }),
+            install: Some(install_method()),
+            ..Default::default()
+        },
+    }
+}
+
+/// Writes the manifest: at install and on every start (an on-demand app shows as installed without running).
+pub fn write_document() -> std::io::Result<bool> {
+    arcade_link::manifest::write_document(&arcade_link::Locations::discover(), &document())
+}
+
+/// `app.shortcuts.set` (Tools' shortcut editor): saves the key, rebinds, rewrites the manifest.
+pub fn set_shortcut(id: &str, accelerator: &str) -> Result<arcade_link::app::ShortcutSetResult, LinkError> {
+    let key = if accelerator.trim().is_empty() {
+        String::new()
+    } else {
+        arcade_link::accelerator::normalize(accelerator)
+            .map_err(|e| LinkError::new(arcade_link::error::ErrorCode::UnsupportedInput, format!("{accelerator}: {e}")))?
+    };
+    let path = crate::dirs().settings();
+    let mut settings: control_core::settings::Settings = control_core::files::load(&path).into_inner();
+    match id {
+        "apps" => settings.shortcuts.apps = key,
+        "processes" => settings.shortcuts.processes = key,
+        _ => return Err(LinkError::new(arcade_link::error::ErrorCode::UnsupportedInput, format!("no shortcut {id}"))),
+    }
+    control_core::files::save(&path, &settings).map_err(|e| LinkError::internal(e.to_string()))?;
+    let _ = write_document();
+    let applied = crate::timer::install(&crate::timer::Paths::system(), &settings).is_ok();
+    let via = match crate::hotkey::mode() {
+        crate::hotkey::Mode::Hyprland => arcade_link::app::ShortcutVia::HyprlandRuntime,
+        crate::hotkey::Mode::Native | crate::hotkey::Mode::StartMenu => arcade_link::app::ShortcutVia::Native,
+        crate::hotkey::Mode::Manual => arcade_link::app::ShortcutVia::Manual,
+    };
+    let hint =
+        (via == arcade_link::app::ShortcutVia::Manual).then(|| format!("Bind it in your desktop's keyboard settings to: {}", crate::hotkey::command(id)));
+    Ok(arcade_link::app::ShortcutSetResult { applied: applied && hint.is_none(), via, hint })
+}
+
 impl Handler for ControlHandler {
+    fn shortcuts_set(&self, id: &str, accelerator: &str) -> Result<arcade_link::app::ShortcutSetResult, LinkError> {
+        set_shortcut(id, accelerator)
+    }
+
     fn describe(&self) -> Vec<Action> {
         actions()
     }

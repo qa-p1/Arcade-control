@@ -275,15 +275,11 @@ pub fn installed_head(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 0, bottom: 0 }).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             for (s, (n, sz)) in parts.iter().take(8) {
-                // One legend entry never breaks across lines.
-                ui.horizontal(|ui| {
-                    let (d, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                    ui.painter().circle_filled(d.center(), 3.5, widgets::source_colour(*s));
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(format!("{} {n} · {}", s.label(), fsize(*sz))).size(11.5).color(colour(p.muted)))
-                            .wrap_mode(egui::TextWrapMode::Extend),
-                    );
-                });
+                // One allocation per entry, so the wrapped layout moves whole entries to the next line.
+                let galley = ui.painter().layout_no_wrap(format!("{} {n} · {}", s.label(), fsize(*sz)), egui::FontId::proportional(11.5), colour(p.muted));
+                let (r, _) = ui.allocate_exact_size(Vec2::new(12.0 + galley.size().x, galley.size().y.max(14.0)), Sense::hover());
+                ui.painter().circle_filled(egui::pos2(r.left() + 4.0, r.center().y), 3.5, widgets::source_colour(*s));
+                ui.painter().galley(egui::pos2(r.left() + 12.0, r.center().y - galley.size().y / 2.0), galley, colour(p.muted));
                 ui.add_space(6.0);
             }
         })

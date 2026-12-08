@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Arcade Control
+GenericName=System Control
+Comment=Apps, processes, startup, storage and logs in one place
+Exec=arcade-control
+Icon=dev.arcade.Control
+Terminal=false
+Categories=System;PackageManager;Monitor;
+Keywords=uninstall;install;update;task manager;processes;startup;services;disk;storage;cleanup;system;
+StartupNotify=false
+StartupWMClass=dev.arcade.Control
+Actions=Processes;
+
+[Desktop Action Processes]
+Name=Processes
+Exec=arcade-control --toggle processes

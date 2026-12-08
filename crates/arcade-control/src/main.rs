@@ -63,7 +63,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Cmd::Manifest => {
-            println!("{}", link::manifest().to_json());
+            println!("{}", link::document().to_json());
             ExitCode::SUCCESS
         }
         Cmd::Status => status(),
@@ -175,7 +175,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         }
     }
     let server = if link_on {
-        let _ = arcade_link::manifest::write_manifest(&loc, &link::manifest());
+        let _ = link::write_document();
         let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()) });
         Server::start(ServerConfig { app: PeerInfo { id: ID.into(), version: VERSION.into() }, locations: loc }, handler).ok().map(Arc::new)
     } else {

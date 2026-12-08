@@ -85,7 +85,9 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         ["--arcade-manifest"] => Cmd::Manifest,
         ["--arcade-invoke"] => Cmd::Invoke,
         ["--elevated", p] => Cmd::Elevated(PathBuf::from(p)),
-        ["--install"] => Cmd::Install,
+        // Link's install contract passes --silent; Control never launches after
+        // installing (on demand), so --no-launch is accepted and changes nothing.
+        ["--install", flags @ ..] if flags.iter().all(|f| *f == "--silent" || *f == "--no-launch") => Cmd::Install,
         ["--uninstall"] | ["--uninstall", "--silent"] | ["--silent", "--uninstall"] => Cmd::Uninstall { remove_data: false },
         ["--uninstall", flags @ ..] if flags.iter().all(|f| *f == "--remove-data" || *f == "--silent") => {
             Cmd::Uninstall { remove_data: flags.contains(&"--remove-data") }
@@ -113,6 +115,8 @@ mod tests {
         assert_eq!(p("--toggle processes").unwrap(), Cmd::Toggle(Popup::Processes));
         assert_eq!(p("--show storage --path /tmp").unwrap(), Cmd::Show { page: Some("storage".into()), query: None, path: Some("/tmp".into()) });
         assert_eq!(p("--uninstall --remove-data --silent").unwrap(), Cmd::Uninstall { remove_data: true });
+        assert_eq!(p("--install --silent").unwrap(), Cmd::Install);
+        assert_eq!(p("--install --silent --no-launch").unwrap(), Cmd::Install);
         assert!(p("--bogus").is_err());
         assert!(p("--toggle nope").is_err());
     }

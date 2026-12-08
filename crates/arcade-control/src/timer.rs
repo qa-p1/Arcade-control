@@ -30,8 +30,15 @@ impl Paths {
 
 const TIMER: &str = "arcade-control-updates";
 
+static EXE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The installer points the timer at the installed copy (the running one may be the download it removes).
+pub fn set_executable(path: &str) {
+    let _ = EXE.set(path.to_string());
+}
+
 fn exe() -> String {
-    arcade_link::manifest::current_executable()
+    EXE.get().cloned().unwrap_or_else(arcade_link::manifest::current_executable)
 }
 
 fn run(prog: &str, args: &[&str]) -> Result<(), String> {
