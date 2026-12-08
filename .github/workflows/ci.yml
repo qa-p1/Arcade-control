@@ -18,7 +18,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  LINK_REF: v1.3.0
+  LINK_REF: v1.3.1
 
 jobs:
   check:
@@ -276,20 +276,20 @@ jobs:
   # arcade-link conformance on the repository and the AppImage this run built.
   conformance:
     needs: package
-    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.0
+    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.1
     with:
       artifact: package-linux-x64
-      link-ref: v1.3.0
+      link-ref: v1.3.1
 
   # Tier 1 (headless Hyprland, Link's desktop harness) on the AppImage this run built: binds, popup rule and
   # placement, UI-1 (no close on pointer leave or focus change), the Escape ladder, grow/shrink and toggles
   # (tests/desktop/control_desktop.py). Gates runs the same on the published rc.
   desktop:
     needs: package
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.0
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.1
     with:
       name: control
       test: tests/desktop/control_desktop.py
       args: '"$APP"'
       artifact: package-linux-x64
-      link-ref: v1.3.0
+      link-ref: v1.3.1

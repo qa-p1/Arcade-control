@@ -244,21 +244,23 @@ pub mod hyprland {
         }
     }
 
-    fn parse_bindings(bytes: &[u8], own_command: &str) -> Result<DesktopBindings, String> {
+    /// How the keeper's Lua binds describe themselves, so `hyprctl binds` and the conflict check can tell them apart.
+    const OWN_DESCRIPTION: &str = "Arcade Control:";
+
+    fn parse_bindings(bytes: &[u8], own_exe: &str) -> Result<DesktopBindings, String> {
         let bindings: Vec<serde_json::Value> = serde_json::from_slice(bytes).map_err(|_| "Hyprland returned an unreadable shortcut list".to_string())?;
         let mut result = Vec::new();
         for binding in bindings {
             let (Some(mask), Some(key)) = (binding["modmask"].as_u64(), binding["key"].as_str()) else { continue };
             let dispatcher = binding["dispatcher"].as_str().unwrap_or("action");
             let argument = binding["arg"].as_str().unwrap_or_default();
-            if dispatcher == "exec" && (argument == own_command || argument.contains("arcade-control --toggle")) {
+            let described = binding["description"].as_str().filter(|s| !s.is_empty());
+            // Our own binds: Lua binds by their description (Hyprland lists them as `__lua` with a reference
+            // number), `exec` binds by the command.
+            if described.is_some_and(|d| d.starts_with(OWN_DESCRIPTION)) || (dispatcher == "exec" && argument.starts_with(own_exe) && argument.contains(" --toggle ")) {
                 continue;
             }
-            let description = binding["description"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("{dispatcher} {argument}").trim().to_string());
+            let description = described.map(str::to_string).unwrap_or_else(|| format!("{dispatcher} {argument}").trim().to_string());
             result.push((mask as u32, key.to_string(), format!("Hyprland: {description}")));
         }
         Ok(DesktopBindings(result))
@@ -275,7 +277,7 @@ pub mod hyprland {
         if !out.status.success() {
             return Err("Couldn't check Hyprland shortcuts. Check that Hyprland is running, then try again.".into());
         }
-        parse_bindings(&out.stdout, &super::command("apps")).map_err(|_| "Couldn't read Hyprland shortcuts. Try again after reloading Hyprland.".into())
+        parse_bindings(&out.stdout, &super::shell_quote(&arcade_link::manifest::current_executable())).map_err(|_| "Couldn't read Hyprland shortcuts. Try again after reloading Hyprland.".into())
     }
 
     fn hyprctl(args: &[&str]) -> Result<(), String> {
@@ -396,7 +398,8 @@ pub mod hyprland {
         // Drop an earlier copy (a restart, or a reload race) before binding.
         b.remove();
         if lua() {
-            hyprctl(&["eval", &format!("hl.bind({}, hl.dsp.exec_cmd({}))", b.lua_keys(), lua_string(command))])?;
+            let description = lua_string(&format!("{OWN_DESCRIPTION} {command}"));
+            hyprctl(&["eval", &format!("hl.bind({}, hl.dsp.exec_cmd({}), {{ description = {description} }})", b.lua_keys(), lua_string(command))])?;
         } else {
             hyprctl(&["keyword", "bind", &format!("{}, exec, {command}", b.legacy_keys())])?;
         }
@@ -435,5 +438,34 @@ pub mod hyprland {
         }
         #[cfg(not(unix))]
         let _ = f;
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// The shape `hyprctl -j binds` prints (Hyprland 5c9377c, src/debug/HyprCtl.cpp `bindsRequest`): a Lua
+        /// bind is `__lua` with a reference number, so only its description says whose it is.
+        fn bind(modmask: u32, key: &str, dispatcher: &str, arg: &str, description: &str) -> String {
+            format!(
+                r#"{{"locked": false, "mouse": false, "release": false, "repeat": false, "longPress": false, "non_consuming": false, "auto_consuming": false, "has_description": {}, "modmask": {modmask}, "submap": "", "submap_universal": "false", "key": "{key}", "keycode": 0, "catch_all": false, "description": "{description}", "allow_input_capture": false, "dispatcher": "{dispatcher}", "arg": "{arg}"}}"#,
+                !description.is_empty()
+            )
+        }
+
+        #[test]
+        fn own_binds_are_not_conflicts() {
+            let exe = "/home/u/Applications/Arcade-Control.AppImage";
+            let json = format!(
+                "[{},{},{},{}]",
+                bind(64, "U", "__lua", "12", &format!("{} {exe} --toggle apps", super::OWN_DESCRIPTION)),
+                bind(12, "P", "exec", &format!("{exe} --toggle processes"), ""),
+                bind(64, "Q", "__lua", "3", ""),
+                bind(64, "Return", "exec", "kitty", "Terminal"),
+            );
+            let b = super::parse_bindings(json.as_bytes(), exe).unwrap();
+            assert_eq!(b.conflict("Super+U"), None);
+            assert_eq!(b.conflict("Ctrl+Alt+P"), None);
+            assert_eq!(b.conflict("Super+Q").as_deref(), Some("Hyprland: __lua 3"));
+            assert_eq!(b.conflict("Super+Enter").as_deref(), Some("Hyprland: Terminal"));
+        }
     }
 }

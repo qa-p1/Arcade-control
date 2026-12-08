@@ -57,7 +57,7 @@ jobs:
     needs: [prepare, stage]
     permissions:
       contents: write
-    uses: qa-p1/Arcade-Link/.github/workflows/app-publish.yml@v1.3.0
+    uses: qa-p1/Arcade-Link/.github/workflows/app-publish.yml@v1.3.1
     with:
       app: arcade.control
       version: ${{ needs.prepare.outputs.version }}
@@ -65,4 +65,4 @@ jobs:
       channel: test
       artifacts: release-control
       windows-installer: inno
-      link-ref: v1.3.0
+      link-ref: v1.3.1

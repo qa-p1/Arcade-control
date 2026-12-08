@@ -111,7 +111,15 @@ try:
         except ValueError:
             return []
 
-    bound = d.wait(lambda: [b for b in binds() if "arcade-control" in b.get("arg", "") or "arcade-control" in str(b)], 15, "keeper binds")
+    # Lua binds are listed as `__lua` with a reference number: the keeper names them in their description.
+    def ours(b):
+        return b.get("description", "").startswith("Arcade Control:") or (b.get("dispatcher") == "exec" and "--toggle" in b.get("arg", ""))
+
+    try:
+        bound = d.wait(lambda: [b for b in binds() if ours(b)], 15, "keeper binds")
+    except Exception:
+        Path(d.artifact("binds.json")).write_text(json.dumps(binds(), indent=1))
+        bound = []
     check("keeper binds both popups at run time", len(bound) >= 2, [b.get("key") for b in bound])
 
     # --- apps popup: open, placement, popup rule --------------------------------------------------------------

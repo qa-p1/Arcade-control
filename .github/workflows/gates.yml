@@ -29,7 +29,7 @@ concurrency:
 
 env:
   GH_TOKEN: ${{ github.token }}
-  LINK_REF: v1.3.0
+  LINK_REF: v1.3.1
 
 jobs:
   published:
@@ -103,10 +103,10 @@ jobs:
 
   conformance:
     needs: published
-    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.0
+    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.1
     with:
       artifact: gate-appimage
-      link-ref: v1.3.0
+      link-ref: v1.3.1
 
   windows:
     name: Windows (published installer)
@@ -143,17 +143,17 @@ jobs:
   # Tier 1 (headless Hyprland) blocks on any failure; Tier 2 (sway, KWin, Mutter, X11) on a crash or data loss.
   desktop:
     needs: published
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.0
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.1
     with:
       name: control
       test: tests/desktop/control_desktop.py
       args: '"$APP"'
       artifact: gate-appimage
-      link-ref: v1.3.0
+      link-ref: v1.3.1
   desktop-tier2:
     needs: published
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.3.0
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.3.1
     with:
       artifact: gate-appimage
       show: --show
-      link-ref: v1.3.0
+      link-ref: v1.3.1
