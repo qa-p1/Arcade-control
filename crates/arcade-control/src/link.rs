@@ -25,7 +25,7 @@ pub fn actions() -> Vec<Action> {
         Action::new("control.show", "Show apps", "open").accepts(&["text/plain"]).interactive(true),
         Action::new("control.processes", "Show running apps", "open").accepts(&["text/plain"]).interactive(true),
         Action::new("control.uninstall", "Uninstall an app", "uninstall").accepts(&["text/plain"]).interactive(true),
-        Action::new("control.storage", "Show folder sizes", "open").accepts(&["file/folder"]).interactive(true),
+        Action::new("control.storage", "Show folder sizes", "open").accepts(&["folder/reference"]).interactive(true),
         Action::new("control.sysinfo", "System information", "inspect").produces(&["application/json"]),
         Action::new("control.process-list", "List processes", "inspect").accepts(&["text/plain"]).produces(&["application/json"]),
         Action::new("control.updates", "Available updates", "inspect").produces(&["application/json"]),
@@ -242,7 +242,7 @@ pub fn process_list(filter: Option<&str>) -> Value {
         .iter()
         .filter(|p| {
             q.as_deref()
-                .map(|q| p.name.to_lowercase().contains(q) || p.exe.as_ref().map(|e| e.to_string_lossy().to_lowercase().contains(q)).unwrap_or(false))
+                .map(|q| q.parse::<u32>().ok() == Some(p.pid) || p.name.to_lowercase().contains(q) || p.exe.as_ref().map(|e| e.to_string_lossy().to_lowercase().contains(q)).unwrap_or(false))
                 .unwrap_or(true)
         })
         .map(|p| {
