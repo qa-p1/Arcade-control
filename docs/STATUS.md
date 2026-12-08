@@ -41,23 +41,24 @@ DECISIONS C10, C11, C18 and C19 record the choices this needed.
 
 ## Budgets
 
-GitHub runner (Xvfb + llvmpipe, 4 cores, demo profile, `scripts/budgets.py`), measured on the **published** rc.2 AppImage
-in Gates; the local column is this session's container on the same software renderer.
+GitHub runner (Xvfb + llvmpipe, 4 cores, demo profile, `scripts/budgets.py`), measured on the **published** files in
+Gates. The 1.0.0 column is the promoted rc.3; the local column is this session's container on the same software
+renderer.
 
-| Budget | Target | Published rc.2 (Gates) | Local | |
-|---|---|---|---|---|
-| Cold show, apps popup | ≤ 150 ms | median 197 ms, p90 214 ms | 236 ms | misses: R1, DECISIONS C1 (Keep ready opt-in) |
-| Cold show, processes popup | ≤ 150 ms | median 177 ms, p90 180 ms | 222 ms | misses: R1, C1 |
-| Warm show (Keep ready, opt-in) | ≤ 100 ms | median 106 ms, p90 108 ms | 54–65 ms | misses on runners by 6 ms: C17 |
-| Hidden Keep ready process | ≤ 45 MB PSS | 3.1 MB | 41.0 MB | pass (runners reclaim the idle pages) |
-| Window PSS, apps popup | ≤ 60 MB | 40.4 MB | 50.5 MB | pass |
-| Window PSS, processes popup | ≤ 70 MB | 41.1 MB | 51.2 MB | pass |
-| Window PSS, full app + Storage | ≤ 90 MB | 42.6 MB | 52.5 MB | pass |
-| Background idle (keeper) | PERF-1 8/12 MB | | 4.6 / 6.4 MB | pass |
-| History sampler (opt-in) | ≤ 8 MB | | 2.7 / 3.1 MB PSS/RSS | pass |
-| AppImage size | ≤ 25 MB | 10.3 MB | | pass |
+| Budget | Target | 1.0.0 = rc.3 (Gates) | rc.2 (Gates) | Local | |
+|---|---|---|---|---|---|
+| Cold show, apps popup | ≤ 150 ms | median 191 ms, p90 204 ms | median 197 ms | 236 ms | misses: R1, DECISIONS C1 (Keep ready opt-in) |
+| Cold show, processes popup | ≤ 150 ms | median 168 ms, p90 192 ms | median 177 ms | 222 ms | misses: R1, C1 |
+| Warm show (Keep ready, opt-in) | ≤ 100 ms | median 86 ms, p90 94 ms | median 106 ms | 54–65 ms | pass (C17) |
+| Hidden Keep ready process | ≤ 45 MB PSS | 4.5 MB | 3.1 MB | 41.0 MB | pass (runners reclaim the idle pages) |
+| Window PSS, apps popup | ≤ 60 MB | 40.6 MB | 40.4 MB | 50.5 MB | pass |
+| Window PSS, processes popup | ≤ 70 MB | 41.4 MB | 41.1 MB | 51.2 MB | pass |
+| Window PSS, full app + Storage | ≤ 90 MB | 42.8 MB | 42.6 MB | 52.5 MB | pass |
+| Background idle (keeper) | PERF-1 8/12 MB | | | 4.6 / 6.4 MB | pass |
+| History sampler (opt-in) | ≤ 8 MB | | | 2.7 / 3.1 MB PSS/RSS | pass |
+| AppImage / setup / DMG size | ≤ 25 MB | 10.3 / 7.0 / 15.4 MB | 10.3 MB | | pass |
 
-Every CI run and every Gates run reprints these in the job summary, and a failed measurement now fails the step.
+Every CI run and every Gates run reprints these in the job summary, and a failed measurement fails the step.
 
 ## Merged
 
@@ -70,6 +71,10 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
   the setup action's post step; conformance now runs on a copy. Control pins v1.3.1.
 - Arcade-tools #90 (db0fa1d): Link 1.3.0, Control in the tray (on demand), the system-updates dot.
 
+- Arcade-control #8 (53e7190): data to the Trash instead of deleting it (C18), snapshots before updates (C19), live CI
+  on real Ubuntu, Arch, Windows and macOS machines, and seven bugs those live tests found (CHANGELOG). Tagged
+  `v1.0.0-rc.3`; Gates on rc.3 all green: published files, install, upgrade from rc.2 on Linux and Windows,
+  conformance, Hyprland e2e, Tier 2 smoke on mutter, kwin, sway and X11; warm show now inside its budget.
 - Arcade-control #7 (705155e): budgets measure reliably and fail loudly. Tagged `v1.0.0-rc.2`; Gates on rc.2: the
   upgrade from rc.1 passed on Linux and Windows (same path, settings, Activity and shortcuts kept), everything else
   green except the e2e race fixed in the open PR.
@@ -79,16 +84,24 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Open PRs
 
-- Arcade-control #8: the desktop e2e race fix; data to the Trash instead of deleting it (C18); snapshots before
-  updates (C19); live CI on real Ubuntu, Arch, Windows and macOS machines; DECISIONS C17 (warm show); budgets.
+- None.
 
 ## Next
 
-1. Merge the e2e fix, tag v1.0.0-rc.3, run Gates with `previous` = v1.0.0-rc.2.
-2. Promote 1.0.0 to stable (the owner's instruction), after rc.3's Gates pass.
-3. The owner's desktop checks in the right-hand column above: any failure there becomes a 1.0.x fix.
+1. **Owner: give Control the update-signing key, then run Promote with `rc-tag` = `v1.0.0-rc.3`.** Promote ran and
+   stopped at its own check: `ARCADE_UPDATE_SIGNING_KEY is missing; nothing is published unsigned`. The fleet's private
+   key lives only in the other apps' Actions secrets (Link docs/SIGNING.md: never written to disk), so it can't be
+   copied, and only an owner can set a secret. Two ways, both from SIGNING.md:
+   - rotate: `arcade-link keygen --secret-to-gh qa-p1/Arcade-control`, commit the printed public key to Tools as the
+     *next* key, release Tools, run Promote; later set the same key on the other apps to finish the rotation; or
+   - regenerate the fleet key with `--secret-to-gh` for every app repo including `qa-p1/Arcade-control`, and commit
+     the new public key to Tools as the current key (stable updates of the other apps then wait for that Tools).
+   The rc.3 files are the ones Gates verified; Promote republishes those bytes, no rebuild.
+2. The owner's desktop checks in the right-hand column of the LOCAL-PROMPTS table: any failure there becomes a 1.0.x
+   fix.
 
 ## Open / blocked
 
+- Stable 1.0.0: blocked on the signing key above (owner only).
 - Windows per-app network needs an elevated ETW sampler: not in 1.0. The column shows "—".
 - The right-hand column of the LOCAL-PROMPTS table needs the owner's machines.
