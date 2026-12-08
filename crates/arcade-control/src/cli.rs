@@ -11,6 +11,7 @@ USAGE
   arcade-control --show [apps|processes|storage|<page>] [--query TEXT] [--path FOLDER]
   arcade-control --check-updates        Check for updates and exit (the daily check)
   arcade-control --keeper               Hold the shortcuts (started at login where needed)
+  arcade-control --serve               Answer Link without a window (how peers start it); exits after 20 s idle
   arcade-control --history              Record the last hour of process history (only with that setting on)
   arcade-control --status               One line of JSON; never opens a window
   arcade-control --version
@@ -35,6 +36,8 @@ pub enum Cmd {
         path: Option<PathBuf>,
     },
     Toggle(Popup),
+    /// No window: serve Link until a command or job arrives (`launch.background`).
+    Serve,
     CheckUpdates,
     Keeper,
     History,
@@ -83,6 +86,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         ["--check-updates"] => Cmd::CheckUpdates,
         ["--keeper"] => Cmd::Keeper,
         ["--history"] => Cmd::History,
+        ["--serve"] => Cmd::Serve,
         ["--status"] => Cmd::Status,
         ["--version"] => Cmd::Version,
         ["--arcade-manifest"] => Cmd::Manifest,
@@ -120,6 +124,7 @@ mod tests {
         assert_eq!(p("--uninstall --remove-data --silent").unwrap(), Cmd::Uninstall { remove_data: true });
         assert_eq!(p("--install --silent").unwrap(), Cmd::Install);
         assert_eq!(p("--install --silent --no-launch").unwrap(), Cmd::Install);
+        assert_eq!(p("--serve").unwrap(), Cmd::Serve);
         assert!(p("--bogus").is_err());
         assert!(p("--toggle nope").is_err());
     }

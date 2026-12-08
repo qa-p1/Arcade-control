@@ -197,6 +197,7 @@ dependencies = [
  "serde_json",
  "trash",
  "windows-sys 0.61.2",
+ "winit",
 ]
 
 [[package]]

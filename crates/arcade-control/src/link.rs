@@ -23,7 +23,7 @@ pub enum UiCmd {
 pub fn actions() -> Vec<Action> {
     vec![
         Action::new("control.show", "Show apps", "open").accepts(&["text/plain"]).interactive(true),
-        Action::new("control.processes", "Show running apps", "open").interactive(true),
+        Action::new("control.processes", "Show running apps", "open").accepts(&["text/plain"]).interactive(true),
         Action::new("control.uninstall", "Uninstall an app", "uninstall").accepts(&["text/plain"]).interactive(true),
         Action::new("control.storage", "Show folder sizes", "open").accepts(&["file/folder"]).interactive(true),
         Action::new("control.sysinfo", "System information", "inspect").produces(&["application/json"]),
@@ -37,6 +37,9 @@ pub fn manifest() -> Manifest {
     m.name = crate::NAME.into();
     m.actions = actions();
     m.launch.invoke = Some(vec!["--arcade-invoke".into()]);
+    // On demand: a peer's interactive action starts a windowless instance that
+    // serves Link and opens the window it asks for (the keeper has no endpoint).
+    m.launch.background = vec!["--serve".into()];
     // The user's current keys (Tools shows and edits them); ids match docs/user/shortcuts.json.
     let settings: control_core::settings::Settings = control_core::files::load(&crate::dirs().settings()).into_inner();
     let norm = |k: &str| arcade_link::accelerator::normalize(k).unwrap_or_else(|_| k.trim().into());
@@ -164,8 +167,12 @@ impl Handler for ControlHandler {
 
     fn invoke(&self, req: InvokeRequest, _: &InvokeContext) -> Result<Reply, LinkError> {
         match req.action.as_str() {
-            "control.show" => self.to_ui(UiCmd::Show { page: None, query: text_input(&req), path: None }),
-            "control.processes" => self.to_ui(UiCmd::Show { page: Some("processes".into()), query: None, path: None }),
+            // Optional `page` option (Box's System Information opens "system").
+            "control.show" => {
+                let page = req.options.get("page").and_then(Value::as_str).filter(|p| crate::ui::Page::parse(p).is_some()).map(String::from);
+                self.to_ui(UiCmd::Show { page, query: text_input(&req), path: None })
+            }
+            "control.processes" => self.to_ui(UiCmd::Show { page: Some("processes".into()), query: text_input(&req), path: None }),
             "control.uninstall" => self.to_ui(UiCmd::Uninstall(text_input(&req).ok_or_else(|| LinkError::denied("needs an app id or name"))?)),
             "control.storage" => {
                 let path = req.inputs.iter().find_map(|c| c.path.clone()).map(std::path::PathBuf::from);
@@ -279,6 +286,7 @@ mod tests {
         assert!(m.actions.iter().all(|a| a.privacy == "local"));
         let v: Value = serde_json::from_str(&m.to_json()).unwrap();
         assert_eq!(v["id"], "arcade.control");
+        assert_eq!(m.launch.background, vec!["--serve".to_string()]);
     }
 
     #[test]

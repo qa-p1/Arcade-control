@@ -113,7 +113,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
         }
-        Cmd::Show { .. } | Cmd::Toggle(_) => {
+        Cmd::Show { .. } | Cmd::Toggle(_) | Cmd::Serve => {
             if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
                 return code(c);
             }
@@ -151,10 +151,14 @@ impl Waker {
     }
 }
 
+/// How long `--serve` waits for a peer's first command before exiting.
+const SERVE_IDLE: Duration = Duration::from_secs(20);
+
 fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     runtime::install_crash_reports(NAME, VERSION, runtime::crash_dir(ID));
     let instance = match handoff::acquire() {
         Ok(Some(l)) => l,
+        _ if cmd == Cmd::Serve => return ExitCode::SUCCESS, // already running and serving
         _ => {
             // RT-1: the running one takes our command line.
             let a = if args.is_empty() { vec!["--show".to_string()] } else { args.to_vec() };
@@ -211,12 +215,19 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     let (queue, job_events) = control_core::jobs::Queue::start(Arc::new(arcade_control::exec::Exec { cx: store.cx.clone() }), wake.clone());
     let mut ui = ControlUi::new(store, queue, job_events, ui_rx, emit);
     ui.status = ui_status.clone();
+    let serve = cmd == Cmd::Serve;
     let first = match cmd {
         Cmd::Toggle(p) => UiCmd::Toggle(p),
         Cmd::Show { page, query, path } => UiCmd::Show { page, query, path },
         _ => UiCmd::Show { page: None, query: None, path: None },
     };
-    if args.is_empty() {
+    // --serve (Link's launch.background): no window until a peer asks for one.
+    let mut idle_until = serve.then(|| Instant::now() + SERVE_IDLE);
+    if serve {
+        if server.is_none() {
+            return ExitCode::SUCCESS;
+        }
+    } else if args.is_empty() {
         // No arguments: the full app.
         ui.command(UiCmd::Show { page: Some("updates".into()), query: None, path: None });
         ui.go(arcade_control::ui::Page::Installed);
@@ -230,54 +241,58 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     }
     let slot = Rc::new(RefCell::new(Some(ui)));
     let mut opened = started;
+    let mut skip_window = serve;
     loop {
-        {
-            let mut b = slot.borrow_mut();
-            let u = b.as_mut().expect("ui");
-            u.close = false;
-            u.opened_at = Some(opened);
-            u.first_paint = None;
-            u.trimmed = false;
-            u.placed = false;
-            // Open from the cache, refresh behind it.
-            if !frozen && u.store.scanning == 0 {
-                u.store.rescan(&[]);
+        if !skip_window {
+            {
+                let mut b = slot.borrow_mut();
+                let u = b.as_mut().expect("ui");
+                u.close = false;
+                u.opened_at = Some(opened);
+                u.first_paint = None;
+                u.trimmed = false;
+                u.placed = false;
+                // Open from the cache, refresh behind it.
+                if !frozen && u.store.scanning == 0 {
+                    u.store.rescan(&[]);
+                }
+            }
+            let shape = slot.borrow().as_ref().map(|u| u.shape).unwrap_or(arcade_control::ui::Shape::Full);
+            let size = if shape == arcade_control::ui::Shape::Full { FULL } else { POPUP };
+            let mut vp = egui::ViewportBuilder::default()
+                .with_app_id(arcade_control::DESKTOP_ID)
+                .with_title(arcade_control::ui::title_of(shape))
+                .with_inner_size(size)
+                .with_decorations(size == FULL)
+                .with_resizable(size == FULL);
+            if let Ok(icon) = eframe::icon_data::from_png_bytes(installer::icon_png(256)) {
+                vp = vp.with_icon(Arc::new(icon));
+            }
+            let options = eframe::NativeOptions { viewport: vp, run_and_return: true, ..Default::default() };
+            let (s2, w2, t2) = (slot.clone(), waker.clone(), theme.clone());
+            let r = eframe::run_native(
+                NAME,
+                options,
+                Box::new(move |cc| {
+                    arcade_link::design::egui::install_inter(&cc.egui_ctx);
+                    arcade_control::theme::apply(&cc.egui_ctx, &t2);
+                    if let Ok(mut c) = w2.ctx.lock() {
+                        *c = Some(cc.egui_ctx.clone());
+                    }
+                    runtime::trim();
+                    let ui = s2.borrow_mut().take();
+                    Ok(Box::new(Window { slot: s2.clone(), ui }))
+                }),
+            );
+            if let Ok(mut c) = waker.ctx.lock() {
+                *c = None;
+            }
+            if let Err(e) = r {
+                eprintln!("arcade-control: {e}");
+                return ExitCode::FAILURE;
             }
         }
-        let shape = slot.borrow().as_ref().map(|u| u.shape).unwrap_or(arcade_control::ui::Shape::Full);
-        let size = if shape == arcade_control::ui::Shape::Full { FULL } else { POPUP };
-        let mut vp = egui::ViewportBuilder::default()
-            .with_app_id(arcade_control::DESKTOP_ID)
-            .with_title(arcade_control::ui::title_of(shape))
-            .with_inner_size(size)
-            .with_decorations(size == FULL)
-            .with_resizable(size == FULL);
-        if let Ok(icon) = eframe::icon_data::from_png_bytes(installer::icon_png(256)) {
-            vp = vp.with_icon(Arc::new(icon));
-        }
-        let options = eframe::NativeOptions { viewport: vp, run_and_return: true, ..Default::default() };
-        let (s2, w2, t2) = (slot.clone(), waker.clone(), theme.clone());
-        let r = eframe::run_native(
-            NAME,
-            options,
-            Box::new(move |cc| {
-                arcade_link::design::egui::install_inter(&cc.egui_ctx);
-                arcade_control::theme::apply(&cc.egui_ctx, &t2);
-                if let Ok(mut c) = w2.ctx.lock() {
-                    *c = Some(cc.egui_ctx.clone());
-                }
-                runtime::trim();
-                let ui = s2.borrow_mut().take();
-                Ok(Box::new(Window { slot: s2.clone(), ui }))
-            }),
-        );
-        if let Ok(mut c) = waker.ctx.lock() {
-            *c = None;
-        }
-        if let Err(e) = r {
-            eprintln!("arcade-control: {e}");
-            return ExitCode::FAILURE;
-        }
+        skip_window = false;
         let mut b = slot.borrow_mut();
         let Some(u) = b.as_mut() else { return ExitCode::SUCCESS };
         if std::env::var_os("ARCADE_CONTROL_TIMING").is_some() {
@@ -312,7 +327,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             if again {
                 break true;
             }
-            if u.running_jobs() == 0 && !keep_ready {
+            if u.running_jobs() == 0 && !keep_ready && idle_until.is_none_or(|d| Instant::now() >= d) {
                 break false;
             }
             waker.wait(Duration::from_millis(500));
@@ -324,6 +339,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             drop(server);
             return ExitCode::SUCCESS;
         }
+        idle_until = None;
         opened = Instant::now();
     }
 }

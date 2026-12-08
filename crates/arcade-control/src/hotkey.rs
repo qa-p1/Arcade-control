@@ -180,22 +180,16 @@ mod native {
         #[cfg(target_os = "macos")]
         {
             // Carbon hotkeys need the main run loop: a windowless winit loop.
-            use eframe::winit::event_loop::{ControlFlow, EventLoop};
+            use winit::event_loop::{ControlFlow, EventLoop};
             let el = EventLoop::new().map_err(|e| e.to_string())?;
             let m = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
             m.register_all(&[apps, procs]).map_err(|e| e.to_string())?;
             GlobalHotKeyEvent::set_event_handler(Some(handle));
             el.set_control_flow(ControlFlow::Wait);
             struct Idle;
-            impl eframe::winit::application::ApplicationHandler for Idle {
-                fn resumed(&mut self, _: &eframe::winit::event_loop::ActiveEventLoop) {}
-                fn window_event(
-                    &mut self,
-                    _: &eframe::winit::event_loop::ActiveEventLoop,
-                    _: eframe::winit::window::WindowId,
-                    _: eframe::winit::event::WindowEvent,
-                ) {
-                }
+            impl winit::application::ApplicationHandler for Idle {
+                fn resumed(&mut self, _: &winit::event_loop::ActiveEventLoop) {}
+                fn window_event(&mut self, _: &winit::event_loop::ActiveEventLoop, _: winit::window::WindowId, _: winit::event::WindowEvent) {}
             }
             let _keep = m;
             el.run_app(&mut Idle).map_err(|e| e.to_string())

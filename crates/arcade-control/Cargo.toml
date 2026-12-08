@@ -42,6 +42,10 @@ arboard = { version = "3.6", default-features = false, features = ["wayland-data
 [target.'cfg(not(windows))'.dependencies]
 global-hotkey = "0.8"
 
+# The keeper's windowless run loop for Carbon hotkeys (eframe doesn't re-export winit).
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Time"] }
 

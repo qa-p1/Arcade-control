@@ -1,5 +1,5 @@
 //! The optional process history (SPEC §4.3, §9; decision 30): a ring buffer of the last hour, written by the small
-//! sampler (`arcade-control --background` with history on) so the Processes graphs start full when the window opens.
+//! sampler (`arcade-control --history`, with that setting on) so the Processes graphs start full when the window opens.
 //!
 //! `history.bin` (little-endian): magic `ACH1`, `u32` step in seconds, `u32` point count `n`, `n` total points, `u16`
 //! series count, then per series a `u8` name length, the name (a process name, lower case) and `n` points. A point is
