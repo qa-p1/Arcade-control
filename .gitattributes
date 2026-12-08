@@ -1,2 +1,6 @@
 # Recorded tool output: checked out byte for byte on every OS (no CRLF conversion on Windows).
 fixtures/** -text
+# Vendored copies: their SHA-256 in VENDORED.md is of the exact bytes (no CRLF conversion on Windows).
+packaging/windows/arcade.iss -text
+packaging/windows/arcade-integration.ps1 -text
+tools/arcade-release.py -text
