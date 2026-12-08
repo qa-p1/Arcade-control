@@ -196,7 +196,7 @@ dependencies = [
  "serde",
  "serde_json",
  "trash",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "winit",
 ]
 
@@ -694,7 +694,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -707,7 +707,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sysinfo",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
