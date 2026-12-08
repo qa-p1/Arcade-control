@@ -173,6 +173,20 @@ pub fn resolve(name: &str) -> Result<String, Refused> {
 pub fn compose_script(ops: &[Op], bin: &dyn Fn(&str) -> Result<String, Refused>) -> Result<String, Refused> {
     let mut script = String::from("set -e\n");
     for op in ops {
+        // snapper: a pre snapshot now and its post when the script ends, whatever happens in between (SPEC §4.2:
+        // `snapper create --type pre/post`). Its number goes to the log for Activity's Roll back.
+        if let Op::SnapperCreate { config, description } = op {
+            op.validate()?;
+            let snapper = shell_quote(&bin("snapper")?);
+            let (c, d) = (shell_quote(config), shell_quote(description));
+            script.push_str(&format!("echo {}\n", shell_quote(&format!("» snapper -c {config} create -t pre -d {description}"))));
+            script.push_str(&format!("arcade_pre=$({snapper} -c {c} create -t pre -p -c number -d {d})\n"));
+            script.push_str("echo \"Snapshot $arcade_pre taken (pre)\"\n");
+            script.push_str(&format!(
+                "arcade_post() {{ {snapper} -c {c} create -t post --pre-number \"$arcade_pre\" -c number -d {d} && echo \"Snapshot pair $arcade_pre taken (post)\"; }}\ntrap arcade_post EXIT\n"
+            ));
+            continue;
+        }
         for argv in unix_argv(op, bin)? {
             script.push_str(&format!("echo {}\n", shell_quote(&format!("» {}", argv.join(" ")))));
             let line: Vec<String> = argv.iter().map(|a| shell_quote(a)).collect();
@@ -292,6 +306,10 @@ mod tests {
         assert!(s.contains("/usr/bin/snap remove --purge firefox\n"));
         let s = compose_script(&[Op::SnapperCreate { config: "root".into(), description: "Before update; $(id)".into() }], &fake).unwrap();
         assert!(s.contains("'Before update; $(id)'"), "{s}");
+        assert!(!s.contains("Before update; $(id) "), "the description is always quoted: {s}");
+        assert!(s.contains("create -t pre -p -c number"), "{s}");
+        assert!(s.contains("create -t post --pre-number \"$arcade_pre\""), "{s}");
+        assert!(s.contains("trap arcade_post EXIT"), "{s}");
     }
 
     #[test]

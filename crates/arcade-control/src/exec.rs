@@ -109,3 +109,23 @@ fn verify(cx: &ScanCx, checks: &[Check], log: &mut dyn FnMut(&str)) -> Result<()
         Err(format!("Still there after the job: {}", left.join(", ")))
     }
 }
+
+/// Puts Trashed items back (Linux, Windows); macOS's Trash has no API for it.
+pub fn restore_trashed(paths: &[std::path::PathBuf]) -> Result<String, String> {
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+    {
+        let items: Vec<trash::TrashItem> =
+            trash::os_limited::list().map_err(|e| e.to_string())?.into_iter().filter(|i| paths.contains(&i.original_path())).collect();
+        if items.is_empty() {
+            return Err("Those items aren't in the Trash any more.".into());
+        }
+        let n = items.len();
+        trash::os_limited::restore_all(items).map_err(|e| format!("Couldn't put them back: {e}"))?;
+        Ok(format!("Put back {n} item{}.", if n == 1 { "" } else { "s" }))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = paths;
+        Err("Open the Trash in Finder and choose Put Back.".into())
+    }
+}

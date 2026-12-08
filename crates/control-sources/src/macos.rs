@@ -122,17 +122,20 @@ impl Source for Brew {
     }
     fn plan_remove(&self, cx: &ScanCx, recs: &[Record], opts: RemoveOpts) -> Result<Plan, String> {
         let mut plan = Plan::new(title("Uninstall", recs, "packages"));
-        let mut c = Cmd::new("brew", &["uninstall", self.flag()]);
-        if self.cask && opts.data {
-            c = c.arg("--zap");
-        }
+        // Never --zap: it deletes the cask's data outright. Its zap paths in the home folder go to the Trash instead.
+        let c = Cmd::new("brew", &["uninstall", self.flag()]);
         plan = plan.step(Step::Run { cmd: c.args(recs.iter().map(|r| r.id.clone())) });
         for r in recs {
             plan.effects.removes.push((format!("{} {}", r.name, r.version), r.size));
             plan.effects.freed += r.size.unwrap_or(0) as i64;
             if opts.data {
                 if self.cask && r.extra("zap").is_some() {
-                    plan.effects.data.extend(self.details(cx, r)?.data);
+                    let zap: Vec<(PathBuf, u64)> = self.details(cx, r)?.data.into_iter().filter(|d| d.0.starts_with(&cx.home)).collect();
+                    if !zap.is_empty() {
+                        plan.steps.push(Step::Trash { paths: zap.iter().map(|d| d.0.clone()).collect() });
+                        plan.effects.freed += zap.iter().map(|d| d.1 as i64).sum::<i64>();
+                        plan.effects.data.extend(zap);
+                    }
                 } else {
                     data_for(cx, r, &mut plan);
                 }
@@ -146,7 +149,7 @@ impl Source for Brew {
         if !required.is_empty() {
             plan.review.warnings.push(format!("Other packages need this: {}. Homebrew will refuse until they're removed.", required.join(", ")));
         }
-        plan.review.method = format!("brew uninstall{}", if self.cask && opts.data { " --zap" } else { "" });
+        plan.review.method = format!("brew uninstall{}", if opts.data && !plan.effects.data.is_empty() { "; its data goes to the Trash" } else { "" });
         plan.steps.push(Step::Verify { checks: recs.iter().map(|r| Check::Gone { source: self.src(), id: r.id.clone() }).collect() });
         plan.rescan = vec![self.src(), SourceId::Bundle];
         Ok(plan)
@@ -441,7 +444,10 @@ mod tests {
         let casks = Brew { cask: true }.scan(&c).unwrap();
         assert_eq!(casks.len(), 2);
         let plan = Brew { cask: true }.plan_remove(&c, &casks[0..1], RemoveOpts { data: true }).unwrap();
-        assert!(matches!(&plan.steps[0], Step::Run { cmd } if cmd.args == vec!["uninstall", "--cask", "--zap", "discord"]));
+        assert!(matches!(&plan.steps[0], Step::Run { cmd } if cmd.args == vec!["uninstall", "--cask", "discord"]));
+        // Never --zap: its data goes to the Trash (SPEC §6).
+        assert!(!format!("{plan:?}").contains("--zap"));
+        assert_eq!(plan.effects.data.is_empty(), !plan.steps.iter().any(|s| matches!(s, Step::Trash { .. })));
         let f = Brew { cask: false }.scan(&c).unwrap();
         assert_eq!(f[1].kind, Kind::System, "dependency-only formulae are system");
     }

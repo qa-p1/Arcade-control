@@ -526,11 +526,8 @@ impl Source for Flatpak {
             }
         }
         if !user.is_empty() {
-            let mut c = Cmd::new("flatpak", &["uninstall", "--user", "-y", "--noninteractive"]);
-            if opts.data {
-                c = c.arg("--delete-data");
-            }
-            c = c.args(user.iter().map(|r| r.id.clone()));
+            // Never --delete-data: the app's data goes to the Trash below (SPEC §6), so it can be put back.
+            let c = Cmd::new("flatpak", &["uninstall", "--user", "-y", "--noninteractive"]).args(user.iter().map(|r| r.id.clone()));
             plan = plan.step(Step::Run { cmd: c }).step(Step::Run { cmd: Cmd::new("flatpak", &["uninstall", "--user", "--unused", "-y", "--noninteractive"]) });
         }
         if !system.is_empty() {
@@ -543,8 +540,11 @@ impl Source for Flatpak {
                 .filter(|o| o.validate().is_ok())
                 .collect(),
             });
-            if opts.data {
-                plan.steps.push(Step::Trash { paths: system.iter().filter_map(|r| leftovers::flatpak_data(cx, &r.id)).map(|d| d.0).collect() });
+        }
+        if opts.data {
+            let paths: Vec<PathBuf> = recs.iter().filter_map(|r| leftovers::flatpak_data(cx, &r.id)).map(|d| d.0).collect();
+            if !paths.is_empty() {
+                plan.steps.push(Step::Trash { paths });
             }
         }
         plan.review.method = format!(
@@ -556,7 +556,7 @@ impl Source for Flatpak {
             } else {
                 "user and --system"
             },
-            if opts.data { " --delete-data" } else { "" }
+            if opts.data { "; its data goes to the Trash" } else { "" }
         );
         plan.steps.push(Step::Verify { checks: recs.iter().map(|r| Check::Gone { source: SourceId::Flatpak, id: r.id.clone() }).collect() });
         plan.rescan = vec![SourceId::Flatpak];
@@ -685,7 +685,8 @@ impl Source for Snap {
         for r in recs {
             plan.effects.removes.push((format!("{} {}", r.name, r.version), r.size));
             plan.effects.freed += r.size.unwrap_or(0) as i64;
-            ops.push(Op::SnapRemove { name: r.id.clone(), purge: opts.data });
+            // Never --purge: snapd keeps its automatic snapshot of the system-side data, and ~/snap goes to the Trash.
+            ops.push(Op::SnapRemove { name: r.id.clone(), purge: false });
             if opts.data {
                 let data = cx.home.join("snap").join(&r.id);
                 if data.is_dir() {
@@ -695,7 +696,10 @@ impl Source for Snap {
                 }
             }
         }
-        plan.review.method = format!("snap remove{} (asks for your password)", if opts.data { " --purge" } else { "" });
+        plan.review.method = format!(
+            "snap remove (asks for your password){}",
+            if opts.data { "; its data in ~/snap goes to the Trash, snapd keeps a snapshot of the rest" } else { "" }
+        );
         plan = plan.step(Step::Elevated { ops });
         if opts.data {
             plan.steps.push(Step::Trash { paths: plan.effects.data.iter().map(|d| d.0.clone()).collect() });
@@ -1195,9 +1199,10 @@ mod tests {
         let discord = recs[0].clone();
         let loupe = recs[1].clone();
         let plan = Flatpak.plan_remove(&cx, &[discord.clone(), loupe], RemoveOpts { data: true }).unwrap();
-        assert!(
-            matches!(&plan.steps[0], Step::Run { cmd } if cmd.display() == "flatpak uninstall --user -y --noninteractive --delete-data com.discordapp.Discord")
-        );
+        assert!(matches!(&plan.steps[0], Step::Run { cmd } if cmd.display() == "flatpak uninstall --user -y --noninteractive com.discordapp.Discord"));
+        // Its data goes to the Trash, never `--delete-data` (SPEC §6: files go to the Trash).
+        assert!(plan.steps.iter().any(|s| matches!(s, Step::Trash { paths } if paths.len() == 1 && paths[0].ends_with(".var/app/com.discordapp.Discord"))));
+        assert!(!format!("{plan:?}").contains("delete-data"));
         assert!(plan.ops().iter().any(|o| matches!(o, Op::FlatpakSystem { refs, .. } if refs == &vec!["org.gnome.Loupe".to_string()])));
         assert_eq!(plan.effects.data.len(), 1);
         let perms = Flatpak::permissions(&cx, "com.discordapp.Discord").unwrap();
@@ -1225,7 +1230,7 @@ mod tests {
         let d = Snap.details(&cx, &recs[0]).unwrap();
         assert_eq!(d.permissions.len(), 3);
         let plan = Snap.plan_remove(&cx, &recs[..1], RemoveOpts { data: true }).unwrap();
-        assert_eq!(plan.ops(), vec![&Op::SnapRemove { name: "spotify".into(), purge: true }]);
+        assert_eq!(plan.ops(), vec![&Op::SnapRemove { name: "spotify".into(), purge: false }]);
         assert_eq!(Snap.updates(&cx).unwrap().len(), 1);
     }
 

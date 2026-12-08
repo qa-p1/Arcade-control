@@ -476,7 +476,7 @@ impl ControlUi {
                     (Ok(()), _) => Outcome::Ok,
                     (Err(_), _) => Outcome::Failed,
                 };
-                entry.undo = undo_of(&plan);
+                entry.undo = undo_of(&plan, &entry.log);
                 entry.summary = match &result {
                     Ok(()) => done_message(&plan),
                     Err(e) => e.clone(),
@@ -1103,13 +1103,24 @@ fn kind_of(plan: &Plan) -> &'static str {
     }
 }
 
-fn undo_of(plan: &Plan) -> Option<activity::Undo> {
+fn undo_of(plan: &Plan, log: &[String]) -> Option<activity::Undo> {
     for s in &plan.steps {
         if let Step::Trash { paths } = s {
             return Some(activity::Undo::Trash { paths: paths.clone() });
         }
     }
-    None
+    // A snapshot taken first: Roll back offers it. snapper's number comes from the job's log.
+    use control_core::ops::Op;
+    plan.ops().into_iter().find_map(|op| match op {
+        Op::SnapperCreate { .. } => log
+            .iter()
+            .find_map(|l| l.strip_prefix("Snapshot ").and_then(|r| r.strip_suffix(" taken (pre)")))
+            .map(|n| activity::Undo::Snapshot { tool: "snapper".into(), id: n.trim().to_string() }),
+        Op::TimeshiftCreate { .. } => Some(activity::Undo::Snapshot { tool: "timeshift".into(), id: String::new() }),
+        Op::Checkpoint { .. } => Some(activity::Undo::Snapshot { tool: "restore-point".into(), id: String::new() }),
+        Op::TmutilSnapshot => Some(activity::Undo::Snapshot { tool: "tmutil".into(), id: String::new() }),
+        _ => None,
+    })
 }
 
 /// "Uninstalled Discord. Freed 1.5 GB." (SPEC §4.1).
