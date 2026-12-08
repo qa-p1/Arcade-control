@@ -47,8 +47,8 @@ renderer.
 
 | Budget | Target | 1.0.0 = rc.3 (Gates) | rc.2 (Gates) | Local | |
 |---|---|---|---|---|---|
-| Cold show, apps popup | ≤ 150 ms | median 191 ms, p90 204 ms | median 197 ms | 236 ms | misses: R1, DECISIONS C1 (Keep ready opt-in) |
-| Cold show, processes popup | ≤ 150 ms | median 168 ms, p90 192 ms | median 177 ms | 222 ms | misses: R1, C1 |
+| Cold show, apps popup | ≤ 150 ms | median 191 ms, p90 204 ms | median 197 ms | 254 ms (rc.4 branch) | misses: R1, C1; profiled in C23 (GL init on llvmpipe) |
+| Cold show, processes popup | ≤ 150 ms | median 168 ms, p90 192 ms | median 177 ms | 240 ms (rc.4 branch) | misses: R1, C1 |
 | Warm show (Keep ready, opt-in) | ≤ 100 ms | median 86 ms, p90 94 ms | median 106 ms | 54–65 ms | pass (C17) |
 | Hidden Keep ready process | ≤ 45 MB PSS | 4.5 MB | 3.1 MB | 41.0 MB | pass (runners reclaim the idle pages) |
 | Window PSS, apps popup | ≤ 60 MB | 40.6 MB | 40.4 MB | 50.5 MB | pass |
@@ -84,7 +84,10 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Open PRs
 
-- None.
+- Arcade-control #9 (this branch): every full-app page rebuilt for a 9/10 bar (CHANGELOG "rc.4"), real bugs fixed
+  (System info uptime and CPU model, stale running dots, Activity undo picking the wrong row), new desktop e2e checks
+  for the Logs and Discover Escape paths, DECISIONS C20–C23. Merge on green, then tag `v1.0.0-rc.4` and run Gates
+  with previous = `v1.0.0-rc.3`. Screens: the "Control: mockup vs app" artifact.
 
 ## Next
 
