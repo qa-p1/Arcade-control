@@ -118,7 +118,7 @@ pub fn hints(ui: &mut Ui, kit: &Kit, items: &[(&str, &str)]) {
     let p = kit.palette;
     let rect = ui.available_rect_before_wrap();
     ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, colour(p.line)));
-    ui.add_space(5.0);
+    ui.add_space(3.0);
     ui.horizontal(|ui| {
         ui.add_space(12.0);
         for (k, label) in items {
@@ -186,7 +186,10 @@ pub fn spark(ui: &mut Ui, values: &[f32], c: Color32, rect: Rect) {
 pub fn field(ui: &mut Ui, kit: &Kit, label: &str, value: &str, mono: bool) {
     let p = kit.palette;
     ui.horizontal(|ui| {
-        ui.add_sized([108.0, 20.0], egui::Label::new(egui::RichText::new(label).size(12.5).color(colour(p.muted))));
+        ui.allocate_ui_with_layout(Vec2::new(108.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_width(108.0);
+            ui.label(egui::RichText::new(label).size(12.5).color(colour(p.muted)));
+        });
         let t = egui::RichText::new(value).size(12.5).color(colour(p.text));
         ui.add(egui::Label::new(if mono { t.monospace() } else { t }).wrap());
     });
@@ -199,4 +202,61 @@ pub fn caption(ui: &mut Ui, kit: &Kit, s: &str) {
 
 pub fn source_colour(s: control_core::model::SourceId) -> Color32 {
     colour(s.colour())
+}
+
+/// Cuts to `n` characters with an ellipsis.
+pub fn clip(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        s.chars().take(n.saturating_sub(1)).collect::<String>() + "…"
+    }
+}
+
+/// The local UTC offset in seconds now.
+pub fn local_offset() -> i64 {
+    #[cfg(unix)]
+    {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as libc::time_t).unwrap_or(0);
+        // SAFETY: localtime_r writes only into `tm`.
+        unsafe {
+            let mut tm: libc::tm = std::mem::zeroed();
+            if libc::localtime_r(&t, &mut tm).is_null() {
+                return 0;
+            }
+            tm.tm_gmtoff as i64
+        }
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: GetTimeZoneInformation fills the struct it is given.
+        unsafe {
+            let mut tz: windows_sys::Win32::System::Time::TIME_ZONE_INFORMATION = std::mem::zeroed();
+            let r = windows_sys::Win32::System::Time::GetTimeZoneInformation(&mut tz);
+            let bias = tz.Bias + if r == 2 { tz.DaylightBias } else { 0 };
+            -(bias as i64) * 60
+        }
+    }
+}
+
+/// "5 min ago", "Yesterday 14:05", "12 Oct" in local time.
+pub fn when(ms: i64) -> String {
+    arcade_link::design::format::format_relative(ms, crate::now_ms(), (local_offset() / 60) as i32)
+}
+
+/// A local date and time from Unix milliseconds.
+pub fn date(ms: i64) -> String {
+    arcade_link::design::format::format_datetime(ms / 1000, local_offset())
+}
+
+/// A pill with a chevron ("Apps ⌄"), drawn with the kit icon.
+pub fn pill_chevron(ui: &mut Ui, kit: &Kit, label: &str) -> Response {
+    let (fg, bg) = kit.tones(Tone::Neutral);
+    let g = ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font_weight(12.0, 500), fg));
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 34.0, 24.0), Sense::click());
+    let fill = if resp.hovered() { colour(kit.palette.hover) } else { bg };
+    ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
+    ui.painter().galley(Pos2::new(rect.left() + 10.0, rect.center().y - g.size().y / 2.0), g, fg);
+    kit.paint_icon_sized(ui, "chevronDown", Pos2::new(rect.right() - 13.0, rect.center().y), 12.0, fg);
+    resp
 }

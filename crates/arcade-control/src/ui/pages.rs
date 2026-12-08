@@ -696,7 +696,7 @@ fn storage(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             ui.spinner();
             ui.label(egui::RichText::new(format!("{} files · {}", st.progress.files.load(Ordering::Relaxed), fsize(st.progress.bytes.load(Ordering::Relaxed)))).size(12.0).color(colour(p.muted)));
         } else if let Some(s) = &st.scan {
-            ui.label(egui::RichText::new(format!("Scanned {}", arcade_link::design::format::format_relative(s.at_ms, crate::now_ms(), 0))).size(12.0).color(colour(p.muted)));
+            ui.label(egui::RichText::new(format!("Scanned {}", widgets::when(s.at_ms))).size(12.0).color(colour(p.muted)));
         }
     });
     let mut rescan = false;
@@ -894,7 +894,7 @@ fn sysinfo(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         kit.section_head(ui, "Computer");
         widgets::field(ui, kit, "System", &format!("{} {}", s(os, "name"), s(os, "version")), false);
         widgets::field(ui, kit, "Kernel", &s(os, "kernel"), false);
-        widgets::field(ui, kit, "Uptime", &arcade_link::design::format::format_duration(info["uptimeSeconds"].as_f64().unwrap_or(0.0), arcade_link::design::format::DurationStyle::Long), false);
+        widgets::field(ui, kit, "Uptime", &arcade_link::design::format::format_duration(info["uptimeSeconds"].as_f64().unwrap_or(0.0), arcade_link::design::format::DurationStyle::Job), false);
         let cpu = &info["processor"];
         widgets::field(ui, kit, "Processor", &format!("{} · {} cores", s(cpu, "brand"), s(cpu, "logicalCores")), false);
         let mem = &info["memory"];
@@ -982,7 +982,7 @@ fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 Level::Warning => kit.ink.warn,
                 Level::Info => p.muted,
             };
-            let when = arcade_link::design::format::format_relative(l.at_ms, crate::now_ms(), 0);
+            let when = widgets::when(l.at_ms);
             let t = format!("{when:>10}  {:<18} {}", widgets::clip(&l.source, 18), l.message);
             let r = ui.add(egui::Label::new(egui::RichText::new(t).monospace().size(11.5).color(colour(if i == c.sel { p.text } else { col }))).truncate().sense(Sense::click()));
             if r.clicked() {
@@ -1027,7 +1027,7 @@ fn activity(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                     subtitle: &e.summary,
                     badge: Some((badge, tone)),
                     chip: None,
-                    right: arcade_link::design::format::format_relative(e.finished, crate::now_ms(), 0),
+                    right: widgets::when(e.finished),
                     right_prefix: None,
                     running: false,
                     selected: i == c.sel,
@@ -1078,9 +1078,13 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         kit.section_head(ui, "Appearance");
         kit.list(ui, |ui| {
             kit.row(ui, "Theme", "Follows the system unless you choose one", |ui| {
-                let mut t = s.theme.clone();
-                if kit.segmented(ui, &mut t, &[("system".to_string(), "System"), ("light".to_string(), "Light"), ("dark".to_string(), "Dark")]).changed() {
-                    s.theme = t;
+                let mut t: &'static str = match s.theme.as_str() {
+                    "light" => "light",
+                    "dark" => "dark",
+                    _ => "system",
+                };
+                if kit.segmented(ui, &mut t, &[("system", "System"), ("light", "Light"), ("dark", "Dark")]).changed() {
+                    s.theme = t.to_string();
                     crate::theme::apply(ui.ctx(), &s.theme);
                     changed = true;
                 }
@@ -1091,12 +1095,12 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             let os = control_core::settings::current_os();
             let d = control_core::settings::Shortcuts::defaults(os);
             let conflict = |a: &str| crate::hotkey::conflict(a);
-            let spec = arcade_link::design::egui::components::ShortcutSpec { id: "control.apps", title: "Apps popup", description: "Opens Control on your apps", default: &d.apps, allow_clear: false };
+            let spec = arcade_link::design::egui::components::ShortcutSpec { title: "Apps popup", description: "Opens Control on your apps", default: &d.apps, allow_clear: false };
             if c.pages.settings.recorder.row(ui, kit, &spec, &mut s.shortcuts.apps, conflict) {
                 changed = true;
                 timer = Some(());
             }
-            let spec = arcade_link::design::egui::components::ShortcutSpec { id: "control.processes", title: "Processes popup", description: "Opens Control on running processes", default: &d.processes, allow_clear: false };
+            let spec = arcade_link::design::egui::components::ShortcutSpec { title: "Processes popup", description: "Opens Control on running processes", default: &d.processes, allow_clear: false };
             if c.pages.settings.recorder.row(ui, kit, &spec, &mut s.shortcuts.processes, conflict) {
                 changed = true;
                 timer = Some(());
@@ -1183,5 +1187,3 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     }
 }
 
-/// Clears the inner-ui width helper for `Rect` users above.
-pub fn _r(_: Rect) {}

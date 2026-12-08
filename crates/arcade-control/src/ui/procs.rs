@@ -413,7 +413,7 @@ pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     list(c, &mut lu, kit, wide);
     let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(right.shrink2(Vec2::new(18.0, 14.0))));
     match &c.pane {
-        Pane::Review(_) => super::apps::review_pane_public(c, &mut ru, kit),
+        Pane::Review(_) => super::apps::review_pane(c, &mut ru, kit),
         Pane::Log(id) => {
             let id = *id;
             super::apps::log_pane(c, &mut ru, kit, id)

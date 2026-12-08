@@ -4,6 +4,7 @@ pub mod cli;
 pub mod exec;
 pub mod handoff;
 pub mod hotkey;
+pub mod installer;
 pub mod link;
 pub mod store;
 pub mod theme;

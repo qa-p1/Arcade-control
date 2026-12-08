@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 use arcade_link::design::egui::colour;
 use arcade_link::design::egui::components::{ButtonKind, Kit, Tone};
 use control_core::model::{App, Available, Kind, SourceId, Update};
-use control_core::plan::{Cmd, Plan, Step};
+use control_core::plan::{Plan, Step};
 use control_core::text::size as fsize;
 use eframe::egui::{self, Key, Rect, Sense, Ui, Vec2};
 
 use super::widgets::{self, Row};
-use super::{take, ControlUi, Page, Pane, ReviewKind, Shape};
+use super::{take, ControlUi, Pane, ReviewKind, Shape};
 use crate::store::Store;
 
 pub enum Item {
@@ -428,6 +428,7 @@ fn right_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         }
         _ => c.apps.detail_for = Some((k, Instant::now())),
     }
+    c.pages.want_for_details(&c.store);
     details_pane(c, ui, kit, &app);
 }
 
@@ -510,7 +511,7 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
             widgets::field(ui, kit, "Size", &t, false);
         }
         if let Some(t) = rec.installed {
-            widgets::field(ui, kit, "Installed", &arcade_link::design::format::format_date(t), false);
+            widgets::field(ui, kit, "Installed", &super::widgets::date(t * 1000), false);
         }
         for r in &app.records {
             let what = match &r.scope {
@@ -627,7 +628,7 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
 }
 
 /// The review replaces the right pane (decision 13).
-fn review_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+pub fn review_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let p = kit.palette;
     let Pane::Review(r) = &mut c.pane else { return };
     let mut confirm = false;
@@ -800,7 +801,7 @@ pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     ui.horizontal(|ui| {
         ui.add_space(20.0);
         ui.label(egui::RichText::new("Updates").font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)));
-        let when = if c.store.updates.checked_at > 0 { format!("Checked {}", arcade_link::design::format::format_relative(c.store.updates.checked_at, crate::now_ms())) } else { "Not checked yet".into() };
+        let when = if c.store.updates.checked_at > 0 { format!("Checked {}", super::widgets::when(c.store.updates.checked_at)) } else { "Not checked yet".into() };
         ui.label(egui::RichText::new(when).size(12.0).color(colour(p.muted)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(20.0);
@@ -869,10 +870,3 @@ pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     }
 }
 
-/// `Page::Discover` uses the same list as Installed, available only.
-pub fn is_apps_page(p: Page) -> bool {
-    matches!(p, Page::Installed | Page::Discover)
-}
-
-/// AUR updates show the PKGBUILD diff: built by the source into `review.dry_run`.
-pub fn _keep(_: Cmd) {}

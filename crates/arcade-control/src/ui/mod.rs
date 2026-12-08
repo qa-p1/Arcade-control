@@ -7,7 +7,6 @@ pub mod procs;
 pub mod widgets;
 
 use std::collections::BTreeSet;
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -565,6 +564,7 @@ impl ControlUi {
         }
         let n = self.list_len();
         let page_rows = 8;
+        let before = self.sel;
         let mut mv = |d: isize| {
             if n > 0 {
                 self.sel = (self.sel as isize + d).clamp(0, n as isize - 1) as usize;
@@ -588,11 +588,32 @@ impl ControlUi {
         if take(ctx, false, false, Key::End) {
             mv(n as isize);
         }
+        let up = self.sel < before;
+        self.skip_captions(up);
         match self.page {
             Page::Installed | Page::Discover => apps::keys(self, ctx),
             Page::Updates => apps::update_keys(self, ctx),
             Page::Processes => procs::keys(self, ctx),
             _ => pages::keys(self, ctx),
+        }
+    }
+
+    /// Caption rows ("Background") are never selected.
+    fn skip_captions(&mut self, up: bool) {
+        if self.page != Page::Processes {
+            return;
+        }
+        let cap = |rows: &[procs::RowRef], i: usize| matches!(rows.get(i), Some(procs::RowRef::Caption(_)));
+        if !cap(&self.procs.rows, self.sel) {
+            return;
+        }
+        let n = self.procs.rows.len();
+        if up && self.sel > 0 {
+            self.sel -= 1;
+        } else if self.sel + 1 < n {
+            self.sel += 1;
+        } else if self.sel > 0 {
+            self.sel -= 1;
         }
     }
 
@@ -687,6 +708,7 @@ impl ControlUi {
             if self.sel >= self.procs.rows.len() {
                 self.sel = self.procs.rows.len().saturating_sub(1);
             }
+            self.skip_captions(false);
         }
         match self.shape {
             Shape::Popup(_) => self.popup(ctx, &kit),
@@ -759,11 +781,11 @@ impl ControlUi {
         let review = matches!(self.pane, Pane::Review(_));
         let ups = self.store.updates.count;
         let scope = if self.page == Page::Processes {
-            "Processes ▾"
+            "Processes"
         } else if self.show_all {
-            "Everything ▾"
+            "Everything"
         } else {
-            "Apps ▾"
+            "Apps"
         };
         let mut toggle_all = false;
         let mut go_updates = false;
@@ -776,7 +798,7 @@ impl ControlUi {
                 ui.spinner();
             }
             if matches!(self.page, Page::Installed | Page::Processes) {
-                let r = widgets::pill(ui, kit, scope, Tone::Neutral);
+                let r = widgets::pill_chevron(ui, kit, scope);
                 if r.clicked() {
                     if self.page == Page::Processes {
                         popup_switch = Some(Popup::Apps);
@@ -1072,5 +1094,3 @@ impl Drop for Window {
     }
 }
 
-/// Unused here but keeps the cancel type in one place for pages.
-pub type Cancel = Arc<AtomicBool>;

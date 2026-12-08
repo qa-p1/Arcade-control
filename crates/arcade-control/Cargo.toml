@@ -30,14 +30,18 @@ control-storage.workspace = true
 control-elevate.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-arcade-link = { workspace = true, features = ["design-egui"] }
+arcade-link = { workspace = true, features = ["design-egui", "install"] }
 eframe = { version = "0.33", default-features = false, features = ["glow", "x11", "wayland", "default_fonts", "accesskit"] }
 trash = "5"
 open = "5"
+notify-rust = "=4.17.0"
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 
 [target.'cfg(not(windows))'.dependencies]
 global-hotkey = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

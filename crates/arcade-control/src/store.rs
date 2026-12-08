@@ -17,6 +17,8 @@ use control_sources::{Details, RemoveOpts, ScanCx, Source};
 /// Results from background work, delivered to the UI thread.
 pub enum Msg {
     Scanned(SourceId, Result<Vec<Record>, String>),
+    /// The source isn't on this system: its cache is left alone.
+    Skipped(SourceId),
     ScanDone,
     Updates(UpdatesFile),
     Details(String, Result<Details, String>),
@@ -119,7 +121,7 @@ impl Store {
         for src in list {
             self.spawn("control-scan", move |cx| {
                 if !src.available(cx) {
-                    return Msg::Scanned(src.id(), Ok(Vec::new()));
+                    return Msg::Skipped(src.id());
                 }
                 Msg::Scanned(src.id(), src.scan(cx))
             });
@@ -208,6 +210,17 @@ impl Store {
                         }
                     }
                     self.remerge();
+                    if self.scanning == 0 {
+                        out.push(Msg::ScanDone);
+                    }
+                }
+                Msg::Skipped(id) => {
+                    self.scanning = self.scanning.saturating_sub(1);
+                    // Gone from the system since the last scan: drop what it listed.
+                    if self.records.remove(&id).is_some() {
+                        let _ = std::fs::remove_file(self.dirs.index(id.as_str()));
+                        self.remerge();
+                    }
                     if self.scanning == 0 {
                         out.push(Msg::ScanDone);
                     }
