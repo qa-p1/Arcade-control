@@ -37,6 +37,8 @@ pub struct Store {
     pub apps: Vec<App>,
     pub updates: UpdatesFile,
     pub scanning: usize,
+    /// An update check is running.
+    pub checking: bool,
     pub errors: BTreeMap<SourceId, String>,
     pub details: BTreeMap<String, Result<Details, String>>,
     /// Bumped on every merge, so views know to rebuild.
@@ -68,6 +70,7 @@ impl Store {
             apps: Vec::new(),
             updates: UpdatesFile::default(),
             scanning: 0,
+            checking: false,
             errors: BTreeMap::new(),
             details: BTreeMap::new(),
             gen: 0,
@@ -130,6 +133,7 @@ impl Store {
     }
 
     pub fn check_updates(&mut self) {
+        self.checking = true;
         self.spawn("control-updates", |cx| Msg::Updates(check_updates(cx)));
     }
 
@@ -179,9 +183,9 @@ impl Store {
         });
     }
 
-    pub fn plan_update(&mut self, tag: &str, ups: Vec<Update>) {
+    pub fn plan_update(&mut self, tag: &str, ups: Vec<Update>, policy: Option<SnapshotPolicy>) {
         let tag = tag.to_string();
-        let (policy, protected) = (self.settings.snapshots, self.protected.clone());
+        let (policy, protected) = (policy.unwrap_or(self.settings.snapshots), self.protected.clone());
         self.spawn("control-plan", move |cx| Msg::Planned(tag, plan_update(cx, &ups, policy, &protected)));
     }
 
@@ -230,6 +234,7 @@ impl Store {
                 Msg::Updates(u) => {
                     let _ = files::save(&self.dirs.updates(), &u);
                     self.updates = u;
+                    self.checking = false;
                 }
                 Msg::Details(k, d) => {
                     self.details.insert(k, d);

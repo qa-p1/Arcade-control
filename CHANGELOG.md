@@ -5,6 +5,31 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (rc.4: every full-app page rebuilt)
+- **Updates:** tick the updates you want; pacman updates tick together, so the system is never half-upgraded. Each
+  source says how many password prompts it costs. A snapshot card (when snapper, Timeshift, System Restore or Time
+  Machine is present) and a "Restart needed" card for kernel, driver, systemd and glibc updates. AUR rows have
+  Review diff.
+- **Discover:** category chips and app cards from the real Flathub and Arch AppStream catalogs, with Flathub's
+  verified check; arrow keys move across the grid.
+- **Startup and services:** switches for login items, a services table with status, boot, and Restart/Stop/Start;
+  filters for Running, Failed and At boot; failed services first.
+- **Storage:** drive tiles, clickable breadcrumbs, a treemap strip and folder rows with size bars.
+- **Cleanup:** tick findings and clean them in one review; leftovers of removed apps stay unticked until you look.
+- **System info:** hardware cards, live temperatures, fans and power (hwmon on Linux), and a health card.
+- **Logs:** a time, level, program and message table; this boot or earlier boots; errors only or everything; a
+  program picker. Enter opens the whole line, Escape closes it, Ctrl+C copies it.
+- **Activity:** grouped by day, filters for Failed and Can be undone, and each action says what its undo will do.
+- **Settings:** page header, source order with up and down, an About section.
+- **Processes:** the full app shows live CPU, memory, network and GPU (or disk) cards with two minutes of history.
+- **Uninstall review:** sizes aligned with a Frees total; data folders shown as `~/…`; buttons at the bottom.
+
+### Fixed
+- System info showed "Uptime 0 s" and an empty processor model (wrong keys).
+- Running dots on Installed went stale outside the Processes page.
+- The process list's expand marker was a glyph the font lacks; single-process rows no longer expand into a copy.
+- Ctrl+Z on Activity could undo a different entry than the one shown while a search was active.
+
 ## [1.0.0] - unreleased (release candidates on the test channel)
 
 ### Added

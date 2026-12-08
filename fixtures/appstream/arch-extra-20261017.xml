@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<components version="1.0" origin="archlinux-arch-extra" time="2026-10-17T10:07:46Z">
+  <component type="desktop-application">
+  <id>org.gimp.GIMP</id>
+  <name>GNU Image Manipulation Program</name>
+  <summary>High-end image creation and manipulation</summary>
+  <project_license>GPL-3.0+ AND LGPL-3.0+</project_license>
+  <developer>
+    <name>The GIMP team</name>
+    </developer>
+  <developer_name>The GIMP team</developer_name>
+  <pkgname>gimp</pkgname>
+  <launchable type="desktop-id">gimp.desktop</launchable>
+  <icon type="cached" width="48" height="48">gimp_gimp.jxl</icon>
+  <icon type="cached" width="64" height="64">gimp_gimp.jxl</icon>
+  <icon type="cached" width="128" height="128">gimp_gimp.jxl</icon>
+  <icon type="stock">gimp</icon>
+  <url type="homepage">https://www.gimp.org/</url>
+  <url type="bugtracker">https://gitlab.archlinux.org/archlinux/packaging/packages/gimp/-/issues</url>
+  <url type="help">https://www.gimp.org/docs/</url>
+  <url type="donation">https://www.gimp.org/donating/</url>
+  <url type="vcs-browser">https://gitlab.gnome.org/GNOME/gimp/</url>
+  <url type="contribute">https://www.gimp.org/develop/</url>
+  <categories>
+    <category>Graphics</category>
+    <category>2DGraphics</category>
+    <category>RasterGraphics</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>
+  <component type="desktop-application">
+  <id>org.videolan.vlc</id>
+  <name>VLC</name>
+  <summary>VLC media player, the open-source multimedia player</summary>
+  <project_license>GPL-2.0+</project_license>
+  <project_group>VideoLAN</project_group>
+  <developer>
+    <name>VideoLAN et al.</name>
+  </developer>
+  <developer_name>VideoLAN et al.</developer_name>
+  <pkgname>vlc</pkgname>
+  <launchable type="desktop-id">vlc.desktop</launchable>
+  <icon type="cached" width="48" height="48">vlc_vlc.jxl</icon>
+  <icon type="cached" width="64" height="64">vlc_vlc.jxl</icon>
+  <icon type="cached" width="128" height="128">vlc_vlc.jxl</icon>
+  <icon type="stock">vlc</icon>
+  <url type="homepage">https://www.videolan.org/vlc/</url>
+  <url type="bugtracker">https://trac.videolan.org/vlc/</url>
+  <url type="donation">https://www.videolan.org/contribute.html</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Player</category>
+    <category>Recorder</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>
+  <component type="desktop-application">
+  <id>com.obsproject.Studio</id>
+  <name>OBS Studio</name>
+  <summary>Live stream and record videos</summary>
+  <project_license>GPL-2.0-or-later</project_license>
+  <developer id="com.obsproject">
+    <name>OBS Project</name>
+  </developer>
+  <developer_name>OBS Project</developer_name>
+  <pkgname>obs-studio</pkgname>
+  <launchable type="desktop-id">com.obsproject.Studio.desktop</launchable>
+  <icon type="cached" width="48" height="48">obs-studio_com.obsproject.Studio.jxl</icon>
+  <icon type="cached" width="64" height="64">obs-studio_com.obsproject.Studio.jxl</icon>
+  <icon type="cached" width="128" height="128">obs-studio_com.obsproject.Studio.jxl</icon>
+  <icon type="stock">com.obsproject.Studio</icon>
+  <url type="homepage">https://obsproject.com</url>
+  <url type="bugtracker">https://github.com/obsproject/obs-studio/issues</url>
+  <url type="donation">https://obsproject.com/contribute</url>
+  <url type="translate">https://crowdin.com/project/obs-studio</url>
+  <url type="vcs-browser">https://github.com/obsproject/obs-studio</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Recorder</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>
+  <component type="desktop-application">
+  <id>org.mozilla.firefox</id>
+  <name>Firefox</name>
+  <summary>Fast, Private &amp; Safe Web Browser</summary>
+  <project_license>MPL-2.0</project_license>
+  <developer id="org.mozilla">
+    <name>Mozilla</name>
+  </developer>
+  <developer_name>Mozilla</developer_name>
+  <pkgname>firefox</pkgname>
+  <launchable type="desktop-id">firefox.desktop</launchable>
+  <icon type="cached" width="48" height="48">firefox_firefox.jxl</icon>
+  <icon type="cached" width="64" height="64">firefox_firefox.jxl</icon>
+  <icon type="cached" width="128" height="128">firefox_firefox.jxl</icon>
+  <icon type="stock">firefox</icon>
+  <url type="homepage">https://www.firefox.com/</url>
+  <url type="bugtracker">https://bugzilla.mozilla.org/</url>
+  <url type="help">https://support.mozilla.org/</url>
+  <url type="donation">https://donate.mozilla.org/</url>
+  <url type="translate">https://wiki.mozilla.org/L10n:Starting_a_localization</url>
+  <categories>
+    <category>Network</category>
+    <category>WebBrowser</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>
+  <component type="desktop-application">
+  <id>org.inkscape.Inkscape</id>
+  <name>Inkscape</name>
+  <summary>Vector Graphics Editor</summary>
+  <project_license>GPL-2.0-or-later</project_license>
+  <developer>
+    <name>The Inkscape Community</name>
+    </developer>
+  <developer_name>The Inkscape Community</developer_name>
+  <pkgname>inkscape</pkgname>
+  <launchable type="desktop-id">org.inkscape.Inkscape.desktop</launchable>
+  <icon type="cached" width="48" height="48">inkscape_org.inkscape.Inkscape.jxl</icon>
+  <icon type="cached" width="64" height="64">inkscape_org.inkscape.Inkscape.jxl</icon>
+  <icon type="cached" width="128" height="128">inkscape_org.inkscape.Inkscape.jxl</icon>
+  <icon type="stock">org.inkscape.Inkscape</icon>
+  <url type="homepage">https://inkscape.org</url>
+  <url type="bugtracker">https://inkscape.org/contribute/report-bugs</url>
+  <url type="faq">https://inkscape.org/learn/faq</url>
+  <url type="help">https://inkscape.org/learn</url>
+  <url type="donation">https://inkscape.org/support-us/donate</url>
+  <url type="translate">https://inkscape.org/contribute/translations</url>
+  <url type="vcs-browser">https://gitlab.com/inkscape/inkscape</url>
+  <url type="contribute">https://inkscape.org/contribute</url>
+  <categories>
+    <category>Graphics</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>
+</components>

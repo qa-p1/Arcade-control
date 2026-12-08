@@ -13,6 +13,7 @@ use control_core::model::{Available, Record, SourceId, Update};
 use control_core::plan::Plan;
 
 pub mod arcade;
+pub mod catalog;
 pub mod desktop;
 pub mod dev;
 pub mod http;
