@@ -167,7 +167,8 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         drop(ui_tx);
         None
     };
-    let emit: Option<arcade_control::ui::Emit> = server.clone().map(|s| Arc::new(move |e: &str, d: serde_json::Value| s.publish_event(e, d)) as arcade_control::ui::Emit);
+    let emit: Option<arcade_control::ui::Emit> =
+        server.clone().map(|s| Arc::new(move |e: &str, d: serde_json::Value| s.publish_event(e, d)) as arcade_control::ui::Emit);
     let (queue, job_events) = control_core::jobs::Queue::start(Arc::new(arcade_control::exec::Exec { cx: store.cx.clone() }), wake.clone());
     let mut ui = ControlUi::new(store, queue, job_events, ui_rx, emit);
     let first = match cmd {

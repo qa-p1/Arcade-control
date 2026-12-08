@@ -174,7 +174,8 @@ pub fn spark(ui: &mut Ui, values: &[f32], c: Color32, rect: Rect) {
     }
     let max = values.iter().cloned().fold(0.0f32, f32::max).max(1e-6);
     let n = values.len() as f32 - 1.0;
-    let pts: Vec<Pos2> = values.iter().enumerate().map(|(i, v)| Pos2::new(rect.left() + rect.width() * i as f32 / n, rect.bottom() - rect.height() * (v / max) * 0.9)).collect();
+    let pts: Vec<Pos2> =
+        values.iter().enumerate().map(|(i, v)| Pos2::new(rect.left() + rect.width() * i as f32 / n, rect.bottom() - rect.height() * (v / max) * 0.9)).collect();
     let mut fill = pts.clone();
     fill.push(Pos2::new(rect.right(), rect.bottom()));
     fill.push(Pos2::new(rect.left(), rect.bottom()));
@@ -224,7 +225,7 @@ pub fn local_offset() -> i64 {
             if libc::localtime_r(&t, &mut tm).is_null() {
                 return 0;
             }
-            tm.tm_gmtoff as i64
+            tm.tm_gmtoff
         }
     }
     #[cfg(windows)]

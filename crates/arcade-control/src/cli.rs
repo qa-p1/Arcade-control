@@ -28,7 +28,11 @@ pub enum Popup {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cmd {
     /// The full app, optionally on a page, searching, or at a folder.
-    Show { page: Option<String>, query: Option<String>, path: Option<PathBuf> },
+    Show {
+        page: Option<String>,
+        query: Option<String>,
+        path: Option<PathBuf>,
+    },
     Toggle(Popup),
     CheckUpdates,
     Keeper,
@@ -39,7 +43,9 @@ pub enum Cmd {
     /// `--elevated <plan.json>` (Windows; the elevated side of a job).
     Elevated(PathBuf),
     Install,
-    Uninstall { remove_data: bool },
+    Uninstall {
+        remove_data: bool,
+    },
     Repair,
     IntegrationStatus,
     Quit,
@@ -81,7 +87,9 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         ["--elevated", p] => Cmd::Elevated(PathBuf::from(p)),
         ["--install"] => Cmd::Install,
         ["--uninstall"] | ["--uninstall", "--silent"] | ["--silent", "--uninstall"] => Cmd::Uninstall { remove_data: false },
-        ["--uninstall", flags @ ..] if flags.iter().all(|f| *f == "--remove-data" || *f == "--silent") => Cmd::Uninstall { remove_data: flags.contains(&"--remove-data") },
+        ["--uninstall", flags @ ..] if flags.iter().all(|f| *f == "--remove-data" || *f == "--silent") => {
+            Cmd::Uninstall { remove_data: flags.contains(&"--remove-data") }
+        }
         ["--repair"] => Cmd::Repair,
         ["--integration-status"] => Cmd::IntegrationStatus,
         ["--quit"] => Cmd::Quit,

@@ -43,7 +43,9 @@ pub fn mode() -> Mode {
     }
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         Mode::Hyprland
-    } else if std::env::var("XDG_SESSION_TYPE").map(|s| s == "x11").unwrap_or(false) || (std::env::var_os("DISPLAY").is_some() && std::env::var_os("WAYLAND_DISPLAY").is_none()) {
+    } else if std::env::var("XDG_SESSION_TYPE").map(|s| s == "x11").unwrap_or(false)
+        || (std::env::var_os("DISPLAY").is_some() && std::env::var_os("WAYLAND_DISPLAY").is_none())
+    {
         Mode::Native
     } else {
         Mode::Manual
@@ -84,6 +86,8 @@ pub fn place(width: f32, height: f32) {
 
 /// The keeper: holds the shortcuts and exits only with the session.
 pub fn keeper(s: &Shortcuts) -> Result<(), String> {
+    #[cfg(windows)]
+    let _ = s;
     match mode() {
         #[cfg(target_os = "linux")]
         Mode::Hyprland => {
@@ -181,7 +185,13 @@ mod native {
             struct Idle;
             impl eframe::winit::application::ApplicationHandler for Idle {
                 fn resumed(&mut self, _: &eframe::winit::event_loop::ActiveEventLoop) {}
-                fn window_event(&mut self, _: &eframe::winit::event_loop::ActiveEventLoop, _: eframe::winit::window::WindowId, _: eframe::winit::event::WindowEvent) {}
+                fn window_event(
+                    &mut self,
+                    _: &eframe::winit::event_loop::ActiveEventLoop,
+                    _: eframe::winit::window::WindowId,
+                    _: eframe::winit::event::WindowEvent,
+                ) {
+                }
             }
             let _keep = m;
             el.run_app(&mut Idle).map_err(|e| e.to_string())
@@ -257,7 +267,7 @@ pub mod hyprland {
     }
 
     pub fn desktop_bindings() -> Result<DesktopBindings, String> {
-        if !std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
             return Ok(DesktopBindings::default());
         }
         let out = arcade_link::process::command("hyprctl")
@@ -390,7 +400,6 @@ pub mod hyprland {
         Some(format!("bind = {}, {key}, exec, {command}", mods.join(" ")))
     }
 
-
     #[cfg(unix)]
     fn socket_dir() -> Option<std::path::PathBuf> {
         use std::path::PathBuf;
@@ -418,5 +427,4 @@ pub mod hyprland {
         #[cfg(not(unix))]
         let _ = f;
     }
-
 }

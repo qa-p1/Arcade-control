@@ -57,7 +57,12 @@ pub fn files(p: &Paths, os: &str, keeper: bool) -> Vec<(PathBuf, String)> {
                 (p.unit_dir().join(format!("{TIMER}.timer")), "[Unit]\nDescription=Arcade Control: daily update check\n\n[Timer]\nOnCalendar=daily\nRandomizedDelaySec=1h\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n".to_string()),
             ];
             if keeper {
-                v.push((p.autostart(), format!("[Desktop Entry]\nType=Application\nName=Arcade Control shortcuts\nExec={q} --keeper\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n")));
+                v.push((
+                    p.autostart(),
+                    format!(
+                        "[Desktop Entry]\nType=Application\nName=Arcade Control shortcuts\nExec={q} --keeper\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+                    ),
+                ));
             }
             v
         }
@@ -68,10 +73,17 @@ pub fn files(p: &Paths, os: &str, keeper: bool) -> Vec<(PathBuf, String)> {
             };
             let mut v = vec![(
                 p.agents().join("dev.arcade.control.updates.plist"),
-                plist("dev.arcade.control.updates", &[&exe, "--check-updates"], "<key>StartCalendarInterval</key><dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>17</integer></dict>"),
+                plist(
+                    "dev.arcade.control.updates",
+                    &[&exe, "--check-updates"],
+                    "<key>StartCalendarInterval</key><dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>17</integer></dict>",
+                ),
             )];
             if keeper {
-                v.push((p.agents().join("dev.arcade.control.keeper.plist"), plist("dev.arcade.control.keeper", &[&exe, "--keeper"], "<key>RunAtLoad</key><true/><key>ProcessType</key><string>Interactive</string>")));
+                v.push((
+                    p.agents().join("dev.arcade.control.keeper.plist"),
+                    plist("dev.arcade.control.keeper", &[&exe, "--keeper"], "<key>RunAtLoad</key><true/><key>ProcessType</key><string>Interactive</string>"),
+                ));
             }
             v
         }

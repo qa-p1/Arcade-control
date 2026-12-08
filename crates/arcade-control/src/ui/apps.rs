@@ -179,7 +179,8 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
         }
     }
     if take(ctx, false, false, Key::Delete) || take(ctx, false, true, Key::Backspace) {
-        let list: Vec<App> = if c.marks.is_empty() { app.clone().into_iter().collect() } else { c.store.apps.iter().filter(|a| c.marks.contains(&a.key)).cloned().collect() };
+        let list: Vec<App> =
+            if c.marks.is_empty() { app.clone().into_iter().collect() } else { c.store.apps.iter().filter(|a| c.marks.contains(&a.key)).cloned().collect() };
         c.review_remove(list);
     }
     if take(ctx, true, true, Key::U) {
@@ -311,7 +312,11 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 ui.label(egui::RichText::new("Searching sources…").color(colour(p.muted)));
             });
         } else {
-            let msg = if c.query.is_empty() { "Type to find an app to install." } else { "No apps match. Check the spelling, or press Ctrl+H to include system packages." };
+            let msg = if c.query.is_empty() {
+                "Type to find an app to install."
+            } else {
+                "No apps match. Check the spelling, or press Ctrl+H to include system packages."
+            };
             kit.empty_state(ui, "search", "Nothing here", msg, |_| ());
         }
         return;
@@ -355,7 +360,11 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 Item::Available(gx) => {
                     let g = &c.apps.avail[*gx];
                     let o = &g.options[g.pick];
-                    let label = if g.options.len() > 1 { format!("‹ {} › {}/{}", o.source.label(), g.pick + 1, g.options.len()) } else { o.source.label().to_string() };
+                    let label = if g.options.len() > 1 {
+                        format!("‹ {} › {}/{}", o.source.label(), g.pick + 1, g.options.len())
+                    } else {
+                        o.source.label().to_string()
+                    };
                     widgets::row(
                         ui,
                         kit,
@@ -572,7 +581,9 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
                                 change = Some((perm.id.clone(), on));
                             }
                         } else {
-                            kit.row(ui, &perm.title, &perm.detail, |ui| kit.badge(ui, if perm.granted { "Allowed" } else { "Off" }, if perm.granted { Tone::Ok } else { Tone::Neutral }));
+                            kit.row(ui, &perm.title, &perm.detail, |ui| {
+                                kit.badge(ui, if perm.granted { "Allowed" } else { "Off" }, if perm.granted { Tone::Ok } else { Tone::Neutral })
+                            });
                         }
                     }
                     if let Some(n) = &d.permissions_note {
@@ -581,7 +592,8 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
                     if flatpak {
                         ui.label(egui::RichText::new("Changes apply the next time the app starts.").size(12.0).color(colour(p.muted)));
                         if kit.button_state(ui, "Reset permissions", ButtonKind::Ghost, true, false, true).clicked() {
-                            let plan = Plan::new(format!("Reset permissions of {}", app.name)).step(Step::Run { cmd: control_sources::linux::Flatpak::reset_cmd(&rec.id) });
+                            let plan = Plan::new(format!("Reset permissions of {}", app.name))
+                                .step(Step::Run { cmd: control_sources::linux::Flatpak::reset_cmd(&rec.id) });
                             c.submit(plan);
                             c.store.details.remove(&app.key);
                         }
@@ -727,14 +739,22 @@ pub fn review_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                     }
                     if let Some(name) = &plan.review.confirm_name {
                         ui.add_space(6.0);
-                        ui.label(egui::RichText::new(format!("This is part of the system. Type {name} to remove it.")).size(12.5).color(colour(kit.ink.danger)));
+                        ui.label(
+                            egui::RichText::new(format!("This is part of the system. Type {name} to remove it.")).size(12.5).color(colour(kit.ink.danger)),
+                        );
                         let resp = kit.text_input(ui, &mut r.typed, name, None);
                         resp.request_focus();
                     }
                 });
                 ui.add_space(10.0);
                 let ready = plan.review.confirm_name.as_ref().is_none_or(|n| r.typed.trim() == n);
-                let label = if plan.title.starts_with("Uninstall") || plan.title.starts_with("Remove") { "Uninstall ↵" } else if plan.title.starts_with("Install") { "Install ↵" } else { "Confirm ↵" };
+                let label = if plan.title.starts_with("Uninstall") || plan.title.starts_with("Remove") {
+                    "Uninstall ↵"
+                } else if plan.title.starts_with("Install") {
+                    "Install ↵"
+                } else {
+                    "Confirm ↵"
+                };
                 let kind = if plan.effects.freed > 0 || !plan.effects.removes.is_empty() { ButtonKind::Danger } else { ButtonKind::Primary };
                 kit.dialog_actions(ui, |ui| {
                     if kit.button_state(ui, label, kind, ready, false, false).clicked() {
@@ -745,7 +765,8 @@ pub fn review_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                     }
                     if kit.button_state(ui, "Copy details", ButtonKind::Ghost, true, false, false).clicked() {
                         let steps: Vec<String> = plan.steps.iter().map(control_core::jobs::step_label).collect();
-                        let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(format!("{}\n{}\n\n{}", plan.title, steps.join("\n"), plan.review.dry_run)));
+                        let _ = arboard::Clipboard::new()
+                            .and_then(|mut cb| cb.set_text(format!("{}\n{}\n\n{}", plan.title, steps.join("\n"), plan.review.dry_run)));
                     }
                 });
             }
@@ -801,7 +822,8 @@ pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     ui.horizontal(|ui| {
         ui.add_space(20.0);
         ui.label(egui::RichText::new("Updates").font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)));
-        let when = if c.store.updates.checked_at > 0 { format!("Checked {}", super::widgets::when(c.store.updates.checked_at)) } else { "Not checked yet".into() };
+        let when =
+            if c.store.updates.checked_at > 0 { format!("Checked {}", super::widgets::when(c.store.updates.checked_at)) } else { "Not checked yet".into() };
         ui.label(egui::RichText::new(when).size(12.0).color(colour(p.muted)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(20.0);
@@ -869,4 +891,3 @@ pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         c.review_update(vec![u]);
     }
 }
-

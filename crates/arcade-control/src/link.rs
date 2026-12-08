@@ -149,7 +149,11 @@ pub fn process_list(filter: Option<&str>) -> Value {
     let mut procs: Vec<Value> = snap
         .procs
         .iter()
-        .filter(|p| q.as_deref().map(|q| p.name.to_lowercase().contains(q) || p.exe.as_ref().map(|e| e.to_string_lossy().to_lowercase().contains(q)).unwrap_or(false)).unwrap_or(true))
+        .filter(|p| {
+            q.as_deref()
+                .map(|q| p.name.to_lowercase().contains(q) || p.exe.as_ref().map(|e| e.to_string_lossy().to_lowercase().contains(q)).unwrap_or(false))
+                .unwrap_or(true)
+        })
         .map(|p| {
             let app = groups.iter().find(|g| g.pids.contains(&p.pid)).filter(|g| g.kind == control_monitor::GroupKind::App).map(|g| g.name.clone());
             json!({

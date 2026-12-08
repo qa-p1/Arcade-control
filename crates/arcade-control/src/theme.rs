@@ -3,8 +3,8 @@
 //! Link release that adds it, the same values are patched in here. Once Link
 //! knows the id, [`kit`] and [`apply`] use Link's values unchanged.
 
-use arcade_link::design::egui::components::Kit;
 use arcade_link::design::egui::colour;
+use arcade_link::design::egui::components::Kit;
 use arcade_link::design::{Theme, ACCENTS};
 use eframe::egui::{self, Stroke};
 
@@ -66,7 +66,11 @@ mod tests {
         let l = |c: u32| {
             let ch = |v: u32| {
                 let s = v as f64 / 255.0;
-                if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+                if s <= 0.03928 {
+                    s / 12.92
+                } else {
+                    ((s + 0.055) / 1.055).powf(2.4)
+                }
             };
             0.2126 * ch(c >> 16 & 255) + 0.7152 * ch(c >> 8 & 255) + 0.0722 * ch(c & 255)
         };

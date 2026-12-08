@@ -173,7 +173,8 @@ impl StorageView {
     /// The current folder's children, filtered and largest first.
     pub fn children(&self, q: &str) -> Vec<&Node> {
         let q = q.trim().to_lowercase();
-        let mut v: Vec<&Node> = self.here().map(|n| n.children.iter().filter(|c| q.is_empty() || c.name.to_lowercase().contains(&q)).collect()).unwrap_or_default();
+        let mut v: Vec<&Node> =
+            self.here().map(|n| n.children.iter().filter(|c| q.is_empty() || c.name.to_lowercase().contains(&q)).collect()).unwrap_or_default();
         v.sort_by(|a, b| b.size.cmp(&a.size));
         v
     }
@@ -186,8 +187,27 @@ fn home() -> PathBuf {
 /// Paths Control won't offer to Trash from Storage.
 fn protected_path(store: &Store, p: &Path) -> bool {
     let s = p.to_string_lossy().to_lowercase();
-    let sys = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/boot", "/proc", "/sys", "/dev", "/var/lib/pacman", "/system", "/library", "c:\\windows", "c:\\program files"];
-    p.parent().is_none() || p == home() || sys.iter().any(|x| s == *x || s.starts_with(&format!("{x}/")) || s.starts_with(&format!("{x}\\"))) || store.protected.paths.iter().any(|x| s.starts_with(&x.to_lowercase()))
+    let sys = [
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/etc",
+        "/boot",
+        "/proc",
+        "/sys",
+        "/dev",
+        "/var/lib/pacman",
+        "/system",
+        "/library",
+        "c:\\windows",
+        "c:\\program files",
+    ];
+    p.parent().is_none()
+        || p == home()
+        || sys.iter().any(|x| s == *x || s.starts_with(&format!("{x}/")) || s.starts_with(&format!("{x}\\")))
+        || store.protected.paths.iter().any(|x| s.starts_with(&x.to_lowercase()))
 }
 
 impl PagesView {
@@ -203,7 +223,12 @@ impl PagesView {
             }
             Page::Cleanup => self.cleanup.ensure(cx, cleanup_load(store)),
             Page::SysInfo => self.info.ensure(cx, |cx| {
-                (control_system::info::sysinfo(cx), control_system::health::batteries(cx), control_system::health::drives(cx), control_system::snapshots::tool(cx))
+                (
+                    control_system::info::sysinfo(cx),
+                    control_system::health::batteries(cx),
+                    control_system::health::drives(cx),
+                    control_system::snapshots::tool(cx),
+                )
             }),
             Page::Logs => self.load_logs(store),
             Page::Activity => self.entries = control_core::activity::Log::new(&store.dirs.activity()).entries(),
@@ -294,7 +319,8 @@ impl PagesView {
     /// Starts the loads the Apps details pane uses.
     pub fn want_for_details(&mut self, store: &Store) {
         self.startup.ensure(store.cx.clone(), startup_load(store));
-        self.problems.ensure(store.cx.clone(), |cx| control_system::logs::read(cx, &Query { all_levels: false, older: false, limit: 2000 }).unwrap_or_default());
+        self.problems
+            .ensure(store.cx.clone(), |cx| control_system::logs::read(cx, &Query { all_levels: false, older: false, limit: 2000 }).unwrap_or_default());
     }
 }
 
@@ -491,7 +517,8 @@ fn undo(c: &mut ControlUi, e: &Entry) {
 fn restore(paths: &[PathBuf]) -> Result<String, String> {
     #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
     {
-        let items: Vec<trash::TrashItem> = trash::os_limited::list().map_err(|e| e.to_string())?.into_iter().filter(|i| paths.contains(&i.original_path())).collect();
+        let items: Vec<trash::TrashItem> =
+            trash::os_limited::list().map_err(|e| e.to_string())?.into_iter().filter(|i| paths.contains(&i.original_path())).collect();
         if items.is_empty() {
             return Err("Those items aren't in the Trash any more.".into());
         }
@@ -610,8 +637,17 @@ fn startup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 &Row {
                     title: &s.name,
                     subtitle: &s.description,
-                    badge: if s.locked { Some(("Locked", Tone::Neutral)) } else if s.failed { Some(("Failed", Tone::Danger)) } else { None },
-                    chip: Some((colour(if s.scope == "user" { kit.palette.accent } else { kit.palette.faint }), if s.scope == "user" { "User" } else { "System" })),
+                    badge: if s.locked {
+                        Some(("Locked", Tone::Neutral))
+                    } else if s.failed {
+                        Some(("Failed", Tone::Danger))
+                    } else {
+                        None
+                    },
+                    chip: Some((
+                        colour(if s.scope == "user" { kit.palette.accent } else { kit.palette.faint }),
+                        if s.scope == "user" { "User" } else { "System" },
+                    )),
                     right: format!("{state}{boot}"),
                     right_prefix: None,
                     running: s.running,
@@ -678,7 +714,11 @@ fn storage(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 let (b, _) = ui.allocate_exact_size(Vec2::new(200.0, 6.0), Sense::hover());
                 ui.painter().rect_filled(b, 3.0, colour(p.line));
                 let f = if d.total > 0 { used as f32 / d.total as f32 } else { 0.0 };
-                ui.painter().rect_filled(Rect::from_min_size(b.min, Vec2::new(b.width() * f, 6.0)), 3.0, colour(if f > 0.9 { kit.ink.danger } else { p.accent }));
+                ui.painter().rect_filled(
+                    Rect::from_min_size(b.min, Vec2::new(b.width() * f, 6.0)),
+                    3.0,
+                    colour(if f > 0.9 { kit.ink.danger } else { p.accent }),
+                );
             });
         }
     });
@@ -694,7 +734,11 @@ fn storage(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         ui.label(egui::RichText::new(crumbs.join(" › ")).monospace().size(12.0));
         if st.scanning() {
             ui.spinner();
-            ui.label(egui::RichText::new(format!("{} files · {}", st.progress.files.load(Ordering::Relaxed), fsize(st.progress.bytes.load(Ordering::Relaxed)))).size(12.0).color(colour(p.muted)));
+            ui.label(
+                egui::RichText::new(format!("{} files · {}", st.progress.files.load(Ordering::Relaxed), fsize(st.progress.bytes.load(Ordering::Relaxed))))
+                    .size(12.0)
+                    .color(colour(p.muted)),
+            );
         } else if let Some(s) = &st.scan {
             ui.label(egui::RichText::new(format!("Scanned {}", widgets::when(s.at_ms))).size(12.0).color(colour(p.muted)));
         }
@@ -729,7 +773,15 @@ fn storage(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         let col = widgets::tile_colour(&k.name).gamma_multiply(if i == c.sel { 1.0 } else { 0.7 });
         ui.painter().rect_filled(r, 4.0, col);
         if w > 60.0 {
-            widgets::text(ui, r.left_center() + Vec2::new(6.0, 0.0), egui::Align2::LEFT_CENTER, &widgets::fit(ui, &k.name, 11.5, w - 12.0), 11.5, 500, egui::Color32::WHITE);
+            widgets::text(
+                ui,
+                r.left_center() + Vec2::new(6.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                &widgets::fit(ui, &k.name, 11.5, w - 12.0),
+                11.5,
+                500,
+                egui::Color32::WHITE,
+            );
         }
         x += w;
     }
@@ -786,7 +838,12 @@ fn cleanup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         c.pages.cleanup.ensure(c.store.cx.clone(), cleanup_load(&c.store));
     }
     let total: u64 = c.pages.cleanup.value.as_ref().map(|v| v.iter().filter_map(|f| f.size).sum()).unwrap_or(0);
-    title(ui, kit, "Cleanup", &if c.pages.cleanup.loading() { "Looking…".to_string() } else { format!("{} can be freed. Nothing goes without a review.", fsize(total)) });
+    title(
+        ui,
+        kit,
+        "Cleanup",
+        &if c.pages.cleanup.loading() { "Looking…".to_string() } else { format!("{} can be freed. Nothing goes without a review.", fsize(total)) },
+    );
     let mut again = false;
     if kit.button_state(ui, "Look again", ButtonKind::Ghost, !c.pages.cleanup.loading(), false, true).clicked() {
         again = true;
@@ -894,11 +951,23 @@ fn sysinfo(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         kit.section_head(ui, "Computer");
         widgets::field(ui, kit, "System", &format!("{} {}", s(os, "name"), s(os, "version")), false);
         widgets::field(ui, kit, "Kernel", &s(os, "kernel"), false);
-        widgets::field(ui, kit, "Uptime", &arcade_link::design::format::format_duration(info["uptimeSeconds"].as_f64().unwrap_or(0.0), arcade_link::design::format::DurationStyle::Job), false);
+        widgets::field(
+            ui,
+            kit,
+            "Uptime",
+            &arcade_link::design::format::format_duration(info["uptimeSeconds"].as_f64().unwrap_or(0.0), arcade_link::design::format::DurationStyle::Job),
+            false,
+        );
         let cpu = &info["processor"];
         widgets::field(ui, kit, "Processor", &format!("{} · {} cores", s(cpu, "brand"), s(cpu, "logicalCores")), false);
         let mem = &info["memory"];
-        widgets::field(ui, kit, "Memory", &format!("{} of {} used", fsize(mem["usedBytes"].as_u64().unwrap_or(0)), fsize(mem["totalBytes"].as_u64().unwrap_or(0))), false);
+        widgets::field(
+            ui,
+            kit,
+            "Memory",
+            &format!("{} of {} used", fsize(mem["usedBytes"].as_u64().unwrap_or(0)), fsize(mem["totalBytes"].as_u64().unwrap_or(0))),
+            false,
+        );
         if let Some(t) = c.procs.last.as_ref().and_then(|s| s.temp) {
             widgets::field(ui, kit, "CPU temperature", &format!("{t:.0} °C"), false);
         } else {
@@ -984,7 +1053,11 @@ fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             };
             let when = widgets::when(l.at_ms);
             let t = format!("{when:>10}  {:<18} {}", widgets::clip(&l.source, 18), l.message);
-            let r = ui.add(egui::Label::new(egui::RichText::new(t).monospace().size(11.5).color(colour(if i == c.sel { p.text } else { col }))).truncate().sense(Sense::click()));
+            let r = ui.add(
+                egui::Label::new(egui::RichText::new(t).monospace().size(11.5).color(colour(if i == c.sel { p.text } else { col })))
+                    .truncate()
+                    .sense(Sense::click()),
+            );
             if r.clicked() {
                 pick = Some(i);
             }
@@ -1095,12 +1168,22 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             let os = control_core::settings::current_os();
             let d = control_core::settings::Shortcuts::defaults(os);
             let conflict = |a: &str| crate::hotkey::conflict(a);
-            let spec = arcade_link::design::egui::components::ShortcutSpec { title: "Apps popup", description: "Opens Control on your apps", default: &d.apps, allow_clear: false };
+            let spec = arcade_link::design::egui::components::ShortcutSpec {
+                title: "Apps popup",
+                description: "Opens Control on your apps",
+                default: &d.apps,
+                allow_clear: false,
+            };
             if c.pages.settings.recorder.row(ui, kit, &spec, &mut s.shortcuts.apps, conflict) {
                 changed = true;
                 timer = Some(());
             }
-            let spec = arcade_link::design::egui::components::ShortcutSpec { title: "Processes popup", description: "Opens Control on running processes", default: &d.processes, allow_clear: false };
+            let spec = arcade_link::design::egui::components::ShortcutSpec {
+                title: "Processes popup",
+                description: "Opens Control on running processes",
+                default: &d.processes,
+                allow_clear: false,
+            };
             if c.pages.settings.recorder.row(ui, kit, &spec, &mut s.shortcuts.processes, conflict) {
                 changed = true;
                 timer = Some(());
@@ -1109,19 +1192,37 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         });
         kit.section_head(ui, "Software");
         kit.list(ui, |ui| {
-            if kit.switch_row(ui, &mut s.update_check, "Check for updates daily", "A system timer runs one check a day and exits. Updates show as a badge; no notifications.").changed() {
+            if kit
+                .switch_row(
+                    ui,
+                    &mut s.update_check,
+                    "Check for updates daily",
+                    "A system timer runs one check a day and exits. Updates show as a badge; no notifications.",
+                )
+                .changed()
+            {
                 changed = true;
                 timer = Some(());
             }
             kit.row(ui, "Snapshots before updates", "Uses snapper, Timeshift, System Restore or Time Machine when present", |ui| {
                 let mut v = s.snapshots;
-                if kit.select(ui, "snap-policy", &mut v, &[(SnapshotPolicy::CoreOnly, "Kernel and core updates"), (SnapshotPolicy::Always, "Every update"), (SnapshotPolicy::Never, "Never")]).changed() {
+                if kit
+                    .select(
+                        ui,
+                        "snap-policy",
+                        &mut v,
+                        &[(SnapshotPolicy::CoreOnly, "Kernel and core updates"), (SnapshotPolicy::Always, "Every update"), (SnapshotPolicy::Never, "Never")],
+                    )
+                    .changed()
+                {
                     s.snapshots = v;
                     changed = true;
                 }
             });
             kit.row(ui, "Recommended source order", "Installs offer sources in this order", |ui| {
-                ui.label(egui::RichText::new(s.source_order.iter().take(4).map(|x| x.label()).collect::<Vec<_>>().join(" → ")).size(12.0).color(colour(p.muted)));
+                ui.label(
+                    egui::RichText::new(s.source_order.iter().take(4).map(|x| x.label()).collect::<Vec<_>>().join(" → ")).size(12.0).color(colour(p.muted)),
+                );
             });
             let order = s.source_order.clone();
             for (i, src) in order.iter().enumerate() {
@@ -1157,7 +1258,10 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         });
         kit.section_head(ui, "Processes and storage");
         kit.list(ui, |ui| {
-            if kit.switch_row(ui, &mut s.history, "Keep an hour of process history", "A small sampler (about 5 MB) records the last hour, so graphs start full").changed() {
+            if kit
+                .switch_row(ui, &mut s.history, "Keep an hour of process history", "A small sampler (about 5 MB) records the last hour, so graphs start full")
+                .changed()
+            {
                 changed = true;
                 timer = Some(());
             }
@@ -1167,11 +1271,17 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         });
         kit.section_head(ui, "Advanced");
         kit.list(ui, |ui| {
-            if kit.switch_row(ui, &mut s.keep_ready, "Keep ready", "Stays in memory after closing so it opens faster. Off by default (uses about 40 MB).").changed() {
+            if kit
+                .switch_row(ui, &mut s.keep_ready, "Keep ready", "Stays in memory after closing so it opens faster. Off by default (uses about 40 MB).")
+                .changed()
+            {
                 changed = true;
                 timer = Some(());
             }
-            if kit.switch_row(ui, &mut s.link_enabled, "Connect with other Arcade apps", "Tools, Box and Find can open Control and read update counts").changed() {
+            if kit
+                .switch_row(ui, &mut s.link_enabled, "Connect with other Arcade apps", "Tools, Box and Find can open Control and read update counts")
+                .changed()
+            {
                 changed = true;
             }
         });
@@ -1186,4 +1296,3 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         });
     }
 }
-

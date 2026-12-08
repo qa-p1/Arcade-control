@@ -61,6 +61,12 @@ pub struct ProcsView {
     query: String,
 }
 
+impl Default for ProcsView {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ProcsView {
     pub fn new() -> ProcsView {
         ProcsView {
@@ -439,7 +445,15 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
     for (i, h) in cols.iter().rev().enumerate() {
         let x = hr.right() - 10.0 - i as f32 * colw;
         let active = matches!((c.procs.sort, *h), (Sort::Cpu, "CPU") | (Sort::Memory, "Memory") | (Sort::Network, "Network"));
-        widgets::text(ui, Pos2::new(x, hr.center().y), Align2::RIGHT_CENTER, &format!("{h}{}", if active { " ↓" } else { "" }), 11.5, 500, colour(if active { kit.ink.accent } else { p.muted }));
+        widgets::text(
+            ui,
+            Pos2::new(x, hr.center().y),
+            Align2::RIGHT_CENTER,
+            &format!("{h}{}", if active { " ↓" } else { "" }),
+            11.5,
+            500,
+            colour(if active { kit.ink.accent } else { p.muted }),
+        );
     }
     let n = c.procs.rows.len();
     let mut clicked = None;
@@ -457,8 +471,22 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                     paint_sel(ui, kit, rect, selected, r.hovered());
                     let tile = Rect::from_min_size(Pos2::new(rect.left() + 12.0, rect.center().y - 14.0), Vec2::splat(28.0));
                     widgets::letter_tile(ui, tile, &g.name, 28.0);
-                    let exp = if c.procs.expanded.contains(&g.key) { "▾ " } else if g.pids.len() > 1 { "▸ " } else { "" };
-                    widgets::text(ui, Pos2::new(tile.right() + 10.0, rect.center().y - 8.0), Align2::LEFT_CENTER, &format!("{exp}{}", g.name), 13.0, 500, colour(p.text));
+                    let exp = if c.procs.expanded.contains(&g.key) {
+                        "▾ "
+                    } else if g.pids.len() > 1 {
+                        "▸ "
+                    } else {
+                        ""
+                    };
+                    widgets::text(
+                        ui,
+                        Pos2::new(tile.right() + 10.0, rect.center().y - 8.0),
+                        Align2::LEFT_CENTER,
+                        &format!("{exp}{}", g.name),
+                        13.0,
+                        500,
+                        colour(p.text),
+                    );
                     let mut sub = format!("{} process{}", g.pids.len(), if g.pids.len() == 1 { "" } else { "es" });
                     if !g.orphans.is_empty() {
                         sub.push_str(&format!(" · {} left running after the app closed", g.orphans.len()));
@@ -466,25 +494,57 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                     if g.locked {
                         sub.push_str(" · locked");
                     }
-                    widgets::text(ui, Pos2::new(tile.right() + 10.0, rect.center().y + 9.0), Align2::LEFT_CENTER, &sub, 11.5, 400, colour(if g.orphans.is_empty() { p.muted } else { kit.ink.warn }));
+                    widgets::text(
+                        ui,
+                        Pos2::new(tile.right() + 10.0, rect.center().y + 9.0),
+                        Align2::LEFT_CENTER,
+                        &sub,
+                        11.5,
+                        400,
+                        colour(if g.orphans.is_empty() { p.muted } else { kit.ink.warn }),
+                    );
                     let mut vals = vec![pct(g.cpu), fsize(g.mem), if net_ready { rate(g.net) } else { rate(None) }];
                     if wide {
                         vals.push(rate(Some(g.disk)));
                     }
                     for (k, v) in vals.iter().rev().enumerate() {
-                        widgets::text(ui, Pos2::new(rect.right() - 10.0 - k as f32 * colw, rect.center().y), Align2::RIGHT_CENTER, v, 12.5, 400, colour(p.text));
+                        widgets::text(
+                            ui,
+                            Pos2::new(rect.right() - 10.0 - k as f32 * colw, rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            v,
+                            12.5,
+                            400,
+                            colour(p.text),
+                        );
                     }
                 }
                 RowRef::Proc(_, pid) => {
                     paint_sel(ui, kit, rect, selected, r.hovered());
                     if let Some(pr) = c.procs.proc(*pid) {
-                        widgets::text(ui, Pos2::new(rect.left() + 52.0, rect.center().y), Align2::LEFT_CENTER, &format!("{}  ·  {}", pr.name, pr.pid), 12.5, 400, colour(p.muted));
+                        widgets::text(
+                            ui,
+                            Pos2::new(rect.left() + 52.0, rect.center().y),
+                            Align2::LEFT_CENTER,
+                            &format!("{}  ·  {}", pr.name, pr.pid),
+                            12.5,
+                            400,
+                            colour(p.muted),
+                        );
                         let mut vals = vec![pct(pr.cpu), fsize(pr.mem), if net_ready { rate(pr.net) } else { "—".into() }];
                         if wide {
                             vals.push(rate(Some(pr.disk)));
                         }
                         for (k, v) in vals.iter().rev().enumerate() {
-                            widgets::text(ui, Pos2::new(rect.right() - 10.0 - k as f32 * colw, rect.center().y), Align2::RIGHT_CENTER, v, 12.0, 400, colour(p.muted));
+                            widgets::text(
+                                ui,
+                                Pos2::new(rect.right() - 10.0 - k as f32 * colw, rect.center().y),
+                                Align2::RIGHT_CENTER,
+                                v,
+                                12.0,
+                                400,
+                                colour(p.muted),
+                            );
                         }
                     }
                 }

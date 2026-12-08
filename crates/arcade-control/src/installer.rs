@@ -3,6 +3,7 @@
 //! Find does it. Control is on demand: no start-at-login entry of its own;
 //! the update timer and the shortcut keeper are [`crate::timer`]'s.
 
+#[cfg(not(windows))]
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -270,7 +271,9 @@ pub fn command(action: &crate::cli::Cmd) -> i32 {
                 v["control"] = crate::timer::status(&crate::timer::Paths::system());
                 Ok(v.to_string())
             }
-            crate::cli::Cmd::Repair => repair(&environment, &runtime).and_then(|r| serde_json::to_string(&r).map_err(io::Error::other)).map_err(|e| e.to_string()),
+            crate::cli::Cmd::Repair => {
+                repair(&environment, &runtime).and_then(|r| serde_json::to_string(&r).map_err(io::Error::other)).map_err(|e| e.to_string())
+            }
             crate::cli::Cmd::Uninstall { remove_data } => {
                 let removed = uninstall(&environment, *remove_data).map_err(|e| e.to_string())?;
                 Ok(serde_json::json!({"uninstalled": removed}).to_string())

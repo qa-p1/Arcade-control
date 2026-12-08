@@ -135,7 +135,12 @@ pub enum ReviewKind {
     Update(Vec<Update>),
     /// A ready plan (cleanup, Trash in Storage, services).
     Ready,
-    Quit { pids: Vec<u32>, bundle: Option<String>, force: bool, asked: Option<Instant> },
+    Quit {
+        pids: Vec<u32>,
+        bundle: Option<String>,
+        force: bool,
+        asked: Option<Instant>,
+    },
 }
 
 pub struct ReviewState {
@@ -272,7 +277,10 @@ impl ControlUi {
             UiCmd::Uninstall(name) => {
                 self.open_popup(Popup::Apps);
                 let n = name.to_lowercase();
-                let hit = self.store.apps.iter().find(|a| a.key.eq_ignore_ascii_case(&name) || a.name.to_lowercase() == n || a.records.iter().any(|r| r.id.eq_ignore_ascii_case(&name)));
+                let hit =
+                    self.store.apps.iter().find(|a| {
+                        a.key.eq_ignore_ascii_case(&name) || a.name.to_lowercase() == n || a.records.iter().any(|r| r.id.eq_ignore_ascii_case(&name))
+                    });
                 match hit.cloned() {
                     Some(app) => {
                         self.set_query(app.name.clone());
@@ -346,7 +354,8 @@ impl ControlUi {
     /// A review for a plan that's already built.
     pub fn review_plan(&mut self, plan: Result<Plan, String>) {
         let title = plan.as_ref().map(|p| p.review.title.clone()).unwrap_or_else(|_| "Couldn't prepare this".into());
-        self.pane = Pane::Review(Box::new(ReviewState { tag: String::new(), title, kind: ReviewKind::Ready, plan: Some(plan), data: false, typed: String::new() }));
+        self.pane =
+            Pane::Review(Box::new(ReviewState { tag: String::new(), title, kind: ReviewKind::Ready, plan: Some(plan), data: false, typed: String::new() }));
     }
 
     /// Enter in a review: run it.
@@ -464,7 +473,9 @@ impl ControlUi {
                 match (&result, cancelled) {
                     (_, true) => self.toast(&format!("Stopped: {}", plan.title), Tone::Neutral),
                     (Ok(()), _) => self.toast(&entry.summary, Tone::Ok),
-                    (Err(e), _) => self.toast(&control_core::text::couldnt(&plan.title.to_lowercase(), e, "See the log with Ctrl+L, then try again."), Tone::Danger),
+                    (Err(e), _) => {
+                        self.toast(&control_core::text::couldnt(&plan.title.to_lowercase(), e, "See the log with Ctrl+L, then try again."), Tone::Danger)
+                    }
                 }
                 if result.is_ok() {
                     self.emit_events(&plan);
@@ -512,10 +523,19 @@ impl ControlUi {
             for c in checks {
                 let (event, source, id, version) = match c {
                     Check::Gone { source, id } => ("app.removed", source, id, None),
-                    Check::Present { source, id, version } => (if plan.effects.installs.is_empty() { "app.updated" } else { "app.installed" }, source, id, version.clone()),
+                    Check::Present { source, id, version } => {
+                        (if plan.effects.installs.is_empty() { "app.updated" } else { "app.installed" }, source, id, version.clone())
+                    }
                     Check::PathGone { .. } => continue,
                 };
-                let name = self.store.apps.iter().flat_map(|a| a.records.iter()).find(|r| r.source == *source && &r.id == id).map(|r| r.name.clone()).unwrap_or_else(|| id.clone());
+                let name = self
+                    .store
+                    .apps
+                    .iter()
+                    .flat_map(|a| a.records.iter())
+                    .find(|r| r.source == *source && &r.id == id)
+                    .map(|r| r.name.clone())
+                    .unwrap_or_else(|| id.clone());
                 emit(event, json!({"id": id, "name": name, "source": source.as_str(), "version": version}));
             }
         }
@@ -734,7 +754,10 @@ impl ControlUi {
         if !self.jobs.is_empty() {
             egui::TopBottomPanel::bottom("jobs").frame(egui::Frame::new().fill(colour(p.panel))).show(ctx, |ui| self.jobs_strip(ui, kit));
         }
-        egui::TopBottomPanel::top("search").exact_height(size::OVERLAY_SEARCH).frame(egui::Frame::new().fill(colour(p.panel))).show(ctx, |ui| self.search_bar(ui, kit));
+        egui::TopBottomPanel::top("search")
+            .exact_height(size::OVERLAY_SEARCH)
+            .frame(egui::Frame::new().fill(colour(p.panel)))
+            .show(ctx, |ui| self.search_bar(ui, kit));
         egui::CentralPanel::default().frame(egui::Frame::new().fill(colour(p.panel))).show(ctx, |ui| self.body(ui, kit));
     }
 
@@ -748,7 +771,10 @@ impl ControlUi {
         if !self.jobs.is_empty() {
             egui::TopBottomPanel::bottom("jobs").frame(egui::Frame::new().fill(colour(p.panel))).show(ctx, |ui| self.jobs_strip(ui, kit));
         }
-        egui::TopBottomPanel::top("search").exact_height(size::OVERLAY_SEARCH).frame(egui::Frame::new().fill(colour(p.panel))).show(ctx, |ui| self.search_bar(ui, kit));
+        egui::TopBottomPanel::top("search")
+            .exact_height(size::OVERLAY_SEARCH)
+            .frame(egui::Frame::new().fill(colour(p.panel)))
+            .show(ctx, |ui| self.search_bar(ui, kit));
         egui::CentralPanel::default().frame(egui::Frame::new().fill(colour(p.panel))).show(ctx, |ui| {
             match self.page {
                 Page::Installed => apps::installed_head(self, ui, kit),
@@ -971,7 +997,10 @@ impl ControlUi {
                         };
                         if let Some(c) = count {
                             let g = ui.fonts_mut(|f| f.layout_no_wrap(c.to_string(), arcade_link::design::egui::font_weight(11.5, 600), colour(p.accent_text)));
-                            let pill = Rect::from_min_max(Pos2::new(rect.right() - 8.0 - (g.size().x + 12.0).max(18.0), rect.center().y - 9.0), Pos2::new(rect.right() - 8.0, rect.center().y + 9.0));
+                            let pill = Rect::from_min_max(
+                                Pos2::new(rect.right() - 8.0 - (g.size().x + 12.0).max(18.0), rect.center().y - 9.0),
+                                Pos2::new(rect.right() - 8.0, rect.center().y + 9.0),
+                            );
                             ui.painter().rect_filled(pill, radius::PILL, colour(p.accent));
                             ui.painter().galley(pill.center() - g.size() * 0.5, g, colour(p.accent_text));
                         }
@@ -982,7 +1011,11 @@ impl ControlUi {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new(if collapsed { crate::VERSION.to_string() } else { format!("Version {}", crate::VERSION) }).size(11.5).color(colour(p.muted)));
+                    ui.label(
+                        egui::RichText::new(if collapsed { crate::VERSION.to_string() } else { format!("Version {}", crate::VERSION) })
+                            .size(11.5)
+                            .color(colour(p.muted)),
+                    );
                 });
             });
         });
@@ -1093,4 +1126,3 @@ impl Drop for Window {
         }
     }
 }
-
