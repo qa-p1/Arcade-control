@@ -17,7 +17,8 @@ USAGE
   arcade-control --version
   arcade-control --arcade-manifest
   arcade-control --arcade-invoke        Serve one Link action on stdin (headless)
-  arcade-control --install | --uninstall [--remove-data] | --repair | --integration-status
+  arcade-control --install [--silent] [--no-launch] [--channel stable|nightly] [--keep-download]
+  arcade-control --uninstall [--remove-data] | --repair | --integration-status
   arcade-control --quit
   arcade-control --help";
 
@@ -47,7 +48,12 @@ pub enum Cmd {
     Invoke,
     /// `--elevated <plan.json>` (Windows; the elevated side of a job).
     Elevated(PathBuf),
-    Install,
+    /// `--install [--silent] [--no-launch] [--channel stable|nightly] [--keep-download]` (Link SPEC's install
+    /// contract; Arcade Tools passes `--install --silent --channel <c> --no-launch`).
+    Install {
+        channel: String,
+        keep_download: bool,
+    },
     Uninstall {
         remove_data: bool,
     },
@@ -92,9 +98,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         ["--arcade-manifest"] => Cmd::Manifest,
         ["--arcade-invoke"] => Cmd::Invoke,
         ["--elevated", p] => Cmd::Elevated(PathBuf::from(p)),
-        // Link's install contract passes --silent; Control never launches after
-        // installing (on demand), so --no-launch is accepted and changes nothing.
-        ["--install", flags @ ..] if flags.iter().all(|f| *f == "--silent" || *f == "--no-launch") => Cmd::Install,
+        ["--install", flags @ ..] => install(flags)?,
         ["--uninstall"] | ["--uninstall", "--silent"] | ["--silent", "--uninstall"] => Cmd::Uninstall { remove_data: false },
         ["--uninstall", flags @ ..] if flags.iter().all(|f| *f == "--remove-data" || *f == "--silent") => {
             Cmd::Uninstall { remove_data: flags.contains(&"--remove-data") }
@@ -107,6 +111,27 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         ["--help" | "-h"] => Cmd::Help,
         _ => return Err(format!("unknown arguments {a:?}")),
     })
+}
+
+/// Link's install contract. Control never launches after installing (on demand), so --no-launch is accepted and
+/// changes nothing; --silent is the only mode it has.
+fn install(flags: &[&str]) -> Result<Cmd, String> {
+    let mut channel = "stable".to_string();
+    let mut keep_download = false;
+    let mut it = flags.iter();
+    while let Some(f) = it.next() {
+        match *f {
+            "--silent" | "--no-launch" => {}
+            "--keep-download" => keep_download = true,
+            "--channel" => match it.next().copied() {
+                Some(c @ ("stable" | "nightly")) => channel = c.to_string(),
+                Some(c) => return Err(format!("--channel takes stable or nightly, not {c:?}")),
+                None => return Err("--channel needs stable or nightly".into()),
+            },
+            o => return Err(format!("unknown install argument {o:?}")),
+        }
+    }
+    Ok(Cmd::Install { channel, keep_download })
 }
 
 #[cfg(test)]
@@ -122,10 +147,24 @@ mod tests {
         assert_eq!(p("--toggle processes").unwrap(), Cmd::Toggle(Popup::Processes));
         assert_eq!(p("--show storage --path /tmp").unwrap(), Cmd::Show { page: Some("storage".into()), query: None, path: Some("/tmp".into()) });
         assert_eq!(p("--uninstall --remove-data --silent").unwrap(), Cmd::Uninstall { remove_data: true });
-        assert_eq!(p("--install --silent").unwrap(), Cmd::Install);
-        assert_eq!(p("--install --silent --no-launch").unwrap(), Cmd::Install);
+        let stable = Cmd::Install { channel: "stable".into(), keep_download: false };
+        assert_eq!(p("--install").unwrap(), stable);
+        assert_eq!(p("--install --silent").unwrap(), stable);
+        assert_eq!(p("--install --silent --no-launch").unwrap(), stable);
+        assert_eq!(p("--install --keep-download").unwrap(), Cmd::Install { channel: "stable".into(), keep_download: true });
+        assert!(p("--install --channel test").is_err());
+        assert!(p("--install --channel").is_err());
+        assert!(p("--install --bogus").is_err());
         assert_eq!(p("--serve").unwrap(), Cmd::Serve);
         assert!(p("--bogus").is_err());
         assert!(p("--toggle nope").is_err());
+    }
+
+    /// The exact arguments Arcade Tools 1.2.0 runs a managed install with (its src/installation.rs and
+    /// src/manager/operations.rs). Control 1.0.0 refused `--channel` and could not be installed through Tools.
+    #[test]
+    fn tools_managed_install_arguments() {
+        assert_eq!(p("--install --silent --channel stable --no-launch").unwrap(), Cmd::Install { channel: "stable".into(), keep_download: false });
+        assert_eq!(p("--install --silent --channel nightly --no-launch").unwrap(), Cmd::Install { channel: "nightly".into(), keep_download: false });
     }
 }

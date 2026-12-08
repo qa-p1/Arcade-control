@@ -61,7 +61,33 @@ startup code), so its warm show missed 100 ms there; memory and sizes are unchan
 
 Every CI run and every Gates run reprints these in the job summary, and a failed measurement fails the step.
 
+## Owner's machines
+
+Arch, Hyprland, Caelestia (2026-12-09):
+
+| Check | Result |
+|---|---|
+| Tools 1.2.0 (self-updated from 1.1.7) lists Control 1.0.0 as installable, signature verified with the next key | pass |
+| Install Control 1.0.0 through Tools | **fail**: Tools runs `--install --silent --channel stable --no-launch`; 1.0.0 refused `--channel` ("unknown arguments", exit 2). Fix: 1.0.1 (this branch). Gates never ran Tools' exact arguments, and Link's conformance runs only `--install --silent --no-launch`. |
+| LOCAL-PROMPTS A, B, C | not run yet: they need Control installed through Tools (1.0.1) |
+
+## Released
+
+- **Arcade Control 1.0.0** (2026-12-09): Promote republished the `v1.0.0-rc.5` bytes as stable `v1.0.0`
+  (run 48143777732). Not a prerelease; manifest.json and manifest.json.sig present; `minisign -Vm` verifies it with
+  the next key 77572AEF081320ED (trusted comment `app=arcade.control version=1.0.0 tag=v1.0.0 channel=stable`) and
+  refuses it with the current key; SHA256SUMS checks; AppImage, setup and DMG byte-identical to rc.5.
+- **Arcade Tools 1.2.0** (2026-12-09): `v1.2.0-rc.1` → Release (the macOS CI jobs missed runners once, re-run once,
+  then green) → Gates with previous = `v1.1.7`, 11/11 green (published files, Linux conformance, package, upgrade,
+  maintenance, tray, N-1, self-update, budgets, delta and signature, Windows and macOS smokes, Hyprland e2e, Tier 2
+  on mutter, kwin, sway and X11) → Promote. Signed with the current key 960D066D55F93A94 (minisign verified).
+
 ## Merged
+
+- Arcade-tools #92 (79aae97, squash): the next update-signing key 77572AEF081320ED beside the current one, and
+  version 1.2.0. Green on every check except macOS, which never got a runner (GitHub capacity); the owner said to
+  stop waiting on macOS capacity. Tagged `v1.2.0-rc.1` for Tools' Release → Gates → Promote.
+- Arcade-control #12 (ac49d49): DECISIONS C24 and this STATUS for rc.5. All 15 checks green.
 
 - Arcade-control #10 (c4bd6be): pin Link v1.3.2. Tagged `v1.0.0-rc.5`; Release published it on the test channel
   (prerelease, all three packages). Gates on rc.5 with previous = rc.3 (run 48120514580): all 10 jobs green
@@ -100,23 +126,21 @@ Every CI run and every Gates run reprints these in the job summary, and a failed
 
 ## Open PRs
 
-- Arcade-tools #92: the next update-signing key (77572AEF081320ED) beside the current one, and version 1.2.0. Merge
-  on green, then release Tools 1.2.0 (tag.yml rc → Release → Gates → Promote).
-- Arcade-control (this branch): DECISIONS C24 and this STATUS.
+- Arcade-control (this branch): 1.0.1, `--install` takes Link's whole install contract (`--channel`, `--keep-download`),
+  and the package checks install with Tools' exact arguments; plus STATUS (folds in #14).
+
 
 ## Next
 
-1. Promote Control: `promote.yml` with `rc-tag` = `v1.0.0-rc.5`, once Tools 1.2.0 (which trusts the new key) is
-   stable. Check v1.0.0 is not a prerelease, has manifest.json and manifest.json.sig, and that minisign verifies it
-   against `RWTtIBMI7ypXd2e6bvUK9qv90hXlZDah1rduNv2vW/5wzzx9ly+0+g/F`.
-2. Install Control 1.0.0 through Tools 1.2.0 on the owner's Arch desktop.
-3. The owner's desktop checks in the right-hand column of the LOCAL-PROMPTS table (A, B, C on Linux; D and E on
-   the Windows and Mac machines): any failure there becomes a 1.0.x fix.
+1. Merge this branch, tag `v1.0.1-rc.1`, Release, Gates with previous = `v1.0.0`, Promote `v1.0.1-rc.1`.
+2. Install Control 1.0.1 through Tools 1.2.0 on the owner's Arch desktop, then LOCAL-PROMPTS A, B and C there
+   (D and E on the Windows and Mac machines): any failure becomes a 1.0.x fix.
+3. Link: make conformance install with `--channel stable` too, so every app is checked against Tools' exact
+   arguments (Link SPEC's `--install [--silent] [--no-launch] [--channel C]`).
 4. Finish the rotation: set the new key on the other apps' repos at their next rotation; drop 960D066D55F93A94 from
    Tools one release after that.
 
 ## Open / blocked
 
-- Stable 1.0.0: waits for Tools 1.2.0 (the key is set).
 - Windows per-app network needs an elevated ETW sampler: not in 1.0. The column shows "—".
 - The right-hand column of the LOCAL-PROMPTS table needs the owner's machines.

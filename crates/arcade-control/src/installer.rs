@@ -294,8 +294,8 @@ pub fn command(action: &crate::cli::Cmd) -> i32 {
                 let removed = uninstall(&environment, *remove_data).map_err(|e| e.to_string())?;
                 Ok(serde_json::json!({"uninstalled": removed}).to_string())
             }
-            crate::cli::Cmd::Install => {
-                let r = install_copy(&environment, &runtime, "stable", true).map_err(|e| e.to_string())?;
+            crate::cli::Cmd::Install { channel, keep_download } => {
+                let r = install_copy(&environment, &runtime, channel, !keep_download).map_err(|e| e.to_string())?;
                 if let Ok(s) = install::integration_status(&environment, crate::ID, &shell) {
                     if let Some(h) = s.path_hint {
                         eprintln!("arcade-control: {h}");

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Upgrade path on Linux: install PREVIOUS (an AppImage) in a disposable profile, give it user data (settings, the
-Activity log, a protected-list addition), then install NEW over it the way Arcade Tools does (`--install --silent`)
+Activity log, a protected-list addition), then install NEW over it the way Arcade Tools does (`--install --silent --channel stable --no-launch`)
 and check the receipt, the single launcher, the Link manifest and that every piece of user data survived.
 
 Usage (inside Link's isolated runner): python3 ../link/tools/e2e.py run -- python3 scripts/check-upgrade.py PREVIOUS NEW
@@ -35,14 +35,15 @@ def main():
             assert r.returncode == 0, (binary.name, args, r.stdout, r.stderr)
             return r.stdout.strip()
 
-        def install(appimage):
+        def install(appimage, *args):
             download = root / "arcade/Downloads" / appimage.name
             download.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(appimage, download)
-            return json.loads(run(download, "--install", "--silent", "--no-launch"))
+            return json.loads(run(download, *args))
 
         new_version = run(new, "--version").split()[-1]
-        first = install(previous)
+        # 1.0.0 predates --channel; NEW gets Arcade Tools' exact managed-install arguments.
+        first = install(previous, "--install", "--silent", "--no-launch")
         print(f"installed previous {first['version']} at {first['path']}", flush=True)
 
         settings = root / "config/arcade/control/settings.json"
@@ -57,7 +58,8 @@ def main():
         (activity / "2026-12-01.ndjson").write_text(json.dumps(entry) + "\n")
         before = {p.relative_to(root): p.read_bytes() for p in (settings, activity / "2026-12-01.ndjson")}
 
-        second = install(new)
+        second = install(new, "--install", "--silent", "--channel", "stable", "--no-launch")
+        assert second["channel"] == "stable", second
         assert second["version"] == new_version, second
         assert second["path"] == first["path"], (first["path"], second["path"])
         assert Path(second["path"]).read_bytes() == new.read_bytes()
