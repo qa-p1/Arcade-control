@@ -24,3 +24,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
   - Box's Process Finder, System Information and Folder Size tools open Control;
   - Control announces `app.installed`, `app.removed` and `app.updated`.
 - "Keep ready" (off by default) keeps a hidden copy so the shortcut shows instantly.
+- Snapshots before updates: a snapper pre/post pair, a Timeshift snapshot, a restore point or a Time Machine local
+  snapshot, by the snapshot setting (default: only when a core package changes). Skipped when snap-pac takes one.
+
+### Changed (since rc.2)
+- "Also remove its data" never deletes data outright: Flatpak, Snap, Scoop and Homebrew cask data goes to the
+  Trash or Recycle Bin, and Undo in Activity puts it back.
+- Quitting an app whose process has already exited but not yet been reaped no longer waits for it.
+- On macOS, the elevated part of a job runs without a prompt when Control already runs as root.
+
+### Fixed (since rc.2, found by the new live tests on real machines)
+- Linux: the Snapshots list was always empty: Control asked snapper for `--jsonformat`; the flag is `--jsonout`.
+- Windows: Scoop and npm apps couldn't be removed or listed: their launchers are `.cmd` files, which a bare program
+  name doesn't find. Programs are now found the way a shell finds them (PATHEXT); PowerShell scripts run in PowerShell.
+- Windows: the Startup page listed only shortcuts in the Startup folder; it now lists every file Windows starts there.
+- macOS: removing a .pkg installed to a custom location was refused (pkgutil gives the location without its leading
+  slash).
+- macOS: switching off a LaunchAgent that wasn't loaded yet failed the job.
+- Windows: moving files to the Recycle Bin could crash a job when its thread had already used COM another way.

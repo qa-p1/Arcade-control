@@ -11,8 +11,9 @@ use control_core::merge::merge;
 use control_core::model::{App, Available, Record, SourceId, Update};
 use control_core::plan::Plan;
 use control_core::protected::Protected;
-use control_core::settings::Settings;
+use control_core::settings::{Settings, SnapshotPolicy};
 use control_sources::{Details, RemoveOpts, ScanCx, Source};
+use control_system::snapshots::Tool;
 
 /// Results from background work, delivered to the UI thread.
 pub enum Msg {
@@ -180,7 +181,8 @@ impl Store {
 
     pub fn plan_update(&mut self, tag: &str, ups: Vec<Update>) {
         let tag = tag.to_string();
-        self.spawn("control-plan", move |cx| Msg::Planned(tag, plan_update(cx, &ups)));
+        let (policy, protected) = (self.settings.snapshots, self.protected.clone());
+        self.spawn("control-plan", move |cx| Msg::Planned(tag, plan_update(cx, &ups, policy, &protected)));
     }
 
     /// Runs `f` off the UI thread and applies its result on the UI thread.
@@ -263,7 +265,9 @@ pub fn plan_remove(cx: &ScanCx, recs: &[Record], data: bool) -> Result<Plan, Str
     Ok(Plan::combine(&title, plans))
 }
 
-pub fn plan_update(cx: &ScanCx, ups: &[Update]) -> Result<Plan, String> {
+/// The update job; a snapshot comes first when the policy says so (SPEC §4.2: by default when the kernel or a
+/// protected package changes). With snap-pac installed, pacman's own hook takes the pre/post pair instead.
+pub fn plan_update(cx: &ScanCx, ups: &[Update], policy: SnapshotPolicy, protected: &Protected) -> Result<Plan, String> {
     let mut by: BTreeMap<SourceId, Vec<Update>> = BTreeMap::new();
     for u in ups {
         by.entry(u.source).or_default().push(u.clone());
@@ -275,7 +279,16 @@ pub fn plan_update(cx: &ScanCx, ups: &[Update]) -> Result<Plan, String> {
         plans.push(s.plan_update(cx, &us)?);
     }
     let title = if ups.len() == 1 { format!("Update {}", ups[0].name) } else { format!("Update {} apps", ups.len()) };
-    Ok(Plan::combine(&title, plans))
+    let mut plan = Plan::combine(&title, plans);
+    let core = ups.iter().any(|u| protected.packages.iter().any(|p| p.matches(&u.id)));
+    let tool = control_system::snapshots::tool(cx);
+    let pacman = ups.iter().any(|u| matches!(u.source, SourceId::Pacman | SourceId::Aur));
+    if matches!(tool, Some(Tool::Snapper { .. })) && pacman && cx.run_ok("pacman", &["-Q", "snap-pac"]).is_ok() {
+        plan.review.warnings.push("snap-pac takes a snapper pre/post pair for this update.".into());
+    } else {
+        control_system::snapshots::apply(&mut plan, policy, tool.as_ref(), core);
+    }
+    Ok(plan)
 }
 
 /// Every source's update check (the daily check and the Updates page).
@@ -302,4 +315,53 @@ pub fn check_updates(cx: &ScanCx) -> UpdatesFile {
         }
     }
     UpdatesFile::new(crate::now_ms(), ups, errs)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use control_core::model::{SourceId, Update};
+    use control_core::ops::Op;
+    use control_core::protected::Protected;
+    use control_core::settings::SnapshotPolicy;
+    use control_sources::http::FakeHttp;
+    use control_sources::{FakeRunner, ScanCx};
+
+    fn up(id: &str) -> Update {
+        Update { source: SourceId::Pacman, id: id.into(), name: id.into(), from: "1".into(), to: "2".into(), extra: Default::default() }
+    }
+
+    fn snapper_cx(snap_pac: bool) -> ScanCx {
+        let root = control_sources::temp_root("store-snap");
+        std::fs::create_dir_all(root.join("etc/snapper/configs")).unwrap();
+        std::fs::write(root.join("etc/snapper/configs/root"), "SUBVOLUME=\"/\"\n").unwrap();
+        let mut r = FakeRunner::new().has("snapper").has("pacman");
+        if snap_pac {
+            r = r.answer("pacman -Q snap-pac", "snap-pac 3.0.1-1\n");
+        }
+        ScanCx::test("linux", &root, Arc::new(r), Arc::new(FakeHttp::default()))
+    }
+
+    fn snapshotted(p: &control_core::plan::Plan) -> bool {
+        p.ops().iter().any(|o| matches!(o, Op::SnapperCreate { .. }))
+    }
+
+    #[test]
+    fn updates_take_a_snapshot_first_when_the_policy_says_so() {
+        let prot = Protected::defaults("linux");
+        let cx = snapper_cx(false);
+        let kernel = super::plan_update(&cx, &[up("linux"), up("firefox")], SnapshotPolicy::CoreOnly, &prot).unwrap();
+        assert!(snapshotted(&kernel), "kernel in the set: a snapshot first");
+        assert!(matches!(kernel.ops()[0], Op::SnapperCreate { .. }), "before anything else");
+        assert!(kernel.review.warnings.iter().any(|w| w.contains("snapper")));
+        let plain = super::plan_update(&cx, &[up("firefox")], SnapshotPolicy::CoreOnly, &prot).unwrap();
+        assert!(!snapshotted(&plain), "no kernel or core package: no snapshot by default");
+        assert!(snapshotted(&super::plan_update(&cx, &[up("firefox")], SnapshotPolicy::Always, &prot).unwrap()));
+        assert!(!snapshotted(&super::plan_update(&cx, &[up("linux")], SnapshotPolicy::Never, &prot).unwrap()));
+        // snap-pac takes its own pre/post pair: none from Control on top.
+        let with = super::plan_update(&snapper_cx(true), &[up("linux")], SnapshotPolicy::CoreOnly, &prot).unwrap();
+        assert!(!snapshotted(&with));
+        assert!(with.review.warnings.iter().any(|w| w.contains("snap-pac")));
+    }
 }

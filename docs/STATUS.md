@@ -6,7 +6,7 @@ Read this first after a restart. Updated after every merged PR.
 
 | Area | Linux | Windows | macOS |
 |---|---|---|---|
-| Apps: scan, merge, details, uninstall review, leftovers to the Trash | done (fixtures, live pacman/pipx/npm/snap) | done (fixtures, live Chocolatey) | done (fixtures, live Homebrew) |
+| Apps: scan, merge, details, uninstall review, leftovers to the Trash | done (fixtures; live pacman, AUR, Flatpak + data, Snap, AppImage, own uninstaller, pipx, npm) | done (fixtures; live Chocolatey, winget, Scoop, per-user and per-machine installers) | done (fixtures; live Homebrew, cask, bundle + data, .pkg) |
 | Apps: search, install, updates, snapshots | done | done | done |
 | Processes popup and page | done | done (network: "—", see Open) | done |
 | Startup, services | done | done | done |
@@ -17,24 +17,47 @@ Read this first after a restart. Updated after every merged PR.
 | Desktop e2e (Link Tier 1, headless Hyprland) | tests/desktop/control_desktop.py | n/a | n/a |
 | Link conformance | 24 checks, 0 failed (with Link 1.3.x's on-demand profile) | | |
 
-Owner's machines (docs/LOCAL-PROMPTS.md A–E): not run yet. 1.0.0 stays on the test channel until they pass.
+### LOCAL-PROMPTS A–E: what CI verifies, and what only a real desktop can
 
-## Budgets (CI-like: Xvfb + llvmpipe, 4 cores, demo profile; `scripts/budgets.py`)
+The owner asked Claude to verify everything it can on Linux, as much as possible on Windows and macOS, and then
+promote 1.0.0. CI jobs `live-arch`, `live-ubuntu`, `live-windows` and `live-macos` (tests/live_sources.rs,
+tests/live_system.rs) run Control's own plans against the real systems, and Gates checks the installed packages.
 
-| Budget | Target | Measured | |
-|---|---|---|---|
-| Cold show, apps popup | ≤ 150 ms | median 214–261 ms | misses: R1, see DECISIONS C1 |
-| Cold show, processes popup | ≤ 150 ms | median ~219–260 ms | misses: R1 |
-| Warm show (Keep ready, opt-in) | ≤ 100 ms | median 61–68 ms, p90 ~70 ms | pass |
-| Hidden Keep ready process | ≤ 45 MB PSS | ~42 MB | pass |
-| Window PSS, apps popup | ≤ 60 MB | 51.7 MB | pass |
-| Window PSS, processes popup | ≤ 70 MB | 52.8 MB | pass |
-| Window PSS, full app + Storage | ≤ 90 MB | 53.7 MB | pass |
-| Background idle (keeper) | PERF-1 8/12 MB | 4.6 / 6.4 MB | pass |
-| History sampler (opt-in) | ≤ 8 MB | 2.7 / 3.1 MB PSS/RSS | pass |
-| AppImage size | ≤ 25 MB | 10.3 MB | pass |
+| Prompt | Verified in CI | Needs the owner's desktop |
+|---|---|---|
+| A2 shortcut | Hyprland runtime binds and keeper (desktop e2e, headless Hyprland) | clash with Caelestia's own binds |
+| A3 removals | pacman, AUR (PKGBUILD review first), Flatpak + data to Trash and Undo, Snap, AppImage + launcher, own uninstaller, pipx, npm; one polkit prompt per job counted | the polkit dialog itself |
+| B1 updates + snapshot | snapshot policy wired (unit test), snapper pre/post pair around a real elevated change in one prompt (Ubuntu btrfs loop), snap-pac skip (unit) | a pending kernel update on the owner's Arch |
+| B2 install twice | search → install → scan → remove for every source above | Obsidian's own two sources |
+| C1 orphans | an app's helper orphaned, grouped as the app with "orphan", quit then force-quit, bystander untouched, protected names refused | T3 Code itself |
+| C2 startup | autostart entry off/on, Hyprland exec-once shown locked and untouched, systemd user unit disable/enable | — |
+| C3 storage, cleanup | exact sizes of a planted tree, home scan, a removed app's leftovers found, sent to Trash, restored | — |
+| C4 sensors | memory, drives, sampler on a VM (no sensors there) | temperatures, fans, SMART |
+| C5 budgets | Xvfb + llvmpipe, recorded below | real-GPU numbers |
+| D (Windows) | Chocolatey, winget, Scoop, per-user and per-machine installer entries; Run key and Startup folder off/on; processes, storage, cleanup, system; install/uninstall/upgrade of the package | UAC dialog, Store apps, Ctrl+Alt+U on a real desktop |
+| E (macOS) | Homebrew, cask, bundle + data, .pkg removal (as root); LaunchAgent off/on, system items locked; processes, storage, cleanup, system; DMG install | osascript dialog, Mac App Store, ⌃⌥U on a real desktop |
 
-Every CI run reprints these in the package job's summary. Gates reprints them for the published rc.
+DECISIONS C10, C11, C18 and C19 record the choices this needed.
+
+## Budgets
+
+GitHub runner (Xvfb + llvmpipe, 4 cores, demo profile, `scripts/budgets.py`), measured on the **published** rc.2 AppImage
+in Gates; the local column is this session's container on the same software renderer.
+
+| Budget | Target | Published rc.2 (Gates) | Local | |
+|---|---|---|---|---|
+| Cold show, apps popup | ≤ 150 ms | median 197 ms, p90 214 ms | 236 ms | misses: R1, DECISIONS C1 (Keep ready opt-in) |
+| Cold show, processes popup | ≤ 150 ms | median 177 ms, p90 180 ms | 222 ms | misses: R1, C1 |
+| Warm show (Keep ready, opt-in) | ≤ 100 ms | median 106 ms, p90 108 ms | 54–65 ms | misses on runners by 6 ms: C17 |
+| Hidden Keep ready process | ≤ 45 MB PSS | 3.1 MB | 41.0 MB | pass (runners reclaim the idle pages) |
+| Window PSS, apps popup | ≤ 60 MB | 40.4 MB | 50.5 MB | pass |
+| Window PSS, processes popup | ≤ 70 MB | 41.1 MB | 51.2 MB | pass |
+| Window PSS, full app + Storage | ≤ 90 MB | 42.6 MB | 52.5 MB | pass |
+| Background idle (keeper) | PERF-1 8/12 MB | | 4.6 / 6.4 MB | pass |
+| History sampler (opt-in) | ≤ 8 MB | | 2.7 / 3.1 MB PSS/RSS | pass |
+| AppImage size | ≤ 25 MB | 10.3 MB | | pass |
+
+Every CI run and every Gates run reprints these in the job summary, and a failed measurement now fails the step.
 
 ## Merged
 
@@ -47,22 +70,25 @@ Every CI run reprints these in the package job's summary. Gates reprints them fo
   the setup action's post step; conformance now runs on a copy. Control pins v1.3.1.
 - Arcade-tools #90 (db0fa1d): Link 1.3.0, Control in the tray (on demand), the system-updates dot.
 
+- Arcade-control #7 (705155e): budgets measure reliably and fail loudly. Tagged `v1.0.0-rc.2`; Gates on rc.2: the
+  upgrade from rc.1 passed on Linux and Windows (same path, settings, Activity and shortcuts kept), everything else
+  green except the e2e race fixed in the open PR.
 - Arcade-control #2 (cbaf769): Arcade Control 1.0. Tagged `v1.0.0-rc.1`, published on the test channel (prerelease);
   Gates on rc.1 green on all three OSes (published files, install/repair/uninstall, conformance, Hyprland e2e,
   Tier 2 smoke on mutter, kwin, sway and X11).
 
 ## Open PRs
 
-- Arcade-control: budgets.py hardened. On rc.1 its step failed ("timed out") behind `| tee` without pipefail, in CI
-  and in Gates, and still showed green. Windows are now matched by the instance's pid, process groups are reaped,
-  one unmeasured start comes first, and both steps set pipefail.
+- Arcade-control #8: the desktop e2e race fix; data to the Trash instead of deleting it (C18); snapshots before
+  updates (C19); live CI on real Ubuntu, Arch, Windows and macOS machines; DECISIONS C17 (warm show); budgets.
 
 ## Next
 
-1. Merge the budgets fix, tag v1.0.0-rc.2 from it, run Gates with `previous` = v1.0.0-rc.1 (upgrade path) and read
-   the budgets from the published rc.2.
+1. Merge the e2e fix, tag v1.0.0-rc.3, run Gates with `previous` = v1.0.0-rc.2.
+2. Promote 1.0.0 to stable (the owner's instruction), after rc.3's Gates pass.
+3. The owner's desktop checks in the right-hand column above: any failure there becomes a 1.0.x fix.
 
 ## Open / blocked
 
 - Windows per-app network needs an elevated ETW sampler: not in 1.0. The column shows "—".
-- Only the owner can run LOCAL-PROMPTS A–E. Promoting 1.0.0 to stable waits for them.
+- The right-hand column of the LOCAL-PROMPTS table needs the owner's machines.

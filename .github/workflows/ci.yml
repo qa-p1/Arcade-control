@@ -71,10 +71,10 @@ jobs:
           arguments: --workspace --all-features
           command: check
 
-  # The live source tests (tests/live_sources.rs) install and remove real packages with Control's own plans, so they
-  # run only on throwaway runners and containers, as root/Administrator (the code path Control takes when it is
-  # already elevated; the prompt itself is the desktop's). The test binary is built once on Ubuntu and run in an Arch
-  # container for pacman.
+  # The live tests (tests/live_sources.rs, tests/live_system.rs) install and remove real packages, toggle startup
+  # entries and services, and quit processes with Control's own plans, so they run only on throwaway runners and
+  # containers. On Linux a normal user runs them and a polkit rule answers pkexec (a wrapper counts the prompts: one
+  # per job at most); Windows and macOS runner accounts are administrators. The Linux binaries are built once.
   live-build:
     name: live tests (build)
     needs: check
@@ -91,86 +91,144 @@ jobs:
       - name: Linux build dependencies
         timeout-minutes: 20
         run: sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y libxkbcommon-dev libwayland-dev
-      - name: Build the live test binary
+      - name: Build the live test binaries
         run: |
-          bin=$(cargo test --locked -p arcade-control --test live_sources --no-run --message-format=json \
-            | python3 -c 'import json,sys; print([m["executable"] for m in map(json.loads, sys.stdin) if m.get("reason")=="compiler-artifact" and m.get("executable") and m["target"]["name"]=="live_sources"][0])')
-          mkdir -p live && cp "$bin" live/live_sources
+          for t in live_sources live_system; do
+            bin=$(cargo test --locked -p arcade-control --test $t --no-run --message-format=json \
+              | python3 -c 'import json,sys; t=sys.argv[1]; print([m["executable"] for m in map(json.loads, sys.stdin) if m.get("reason")=="compiler-artifact" and m.get("executable") and m["target"]["name"]==t][0])' $t)
+            mkdir -p live && cp "$bin" live/$t
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: live-linux
-          path: live/live_sources
+          path: live/
 
   live-arch:
-    name: "live tests (Arch container: pacman, pipx, npm)"
+    name: "live tests (Arch: pacman, AUR, AppImage, own uninstaller, pipx, npm, system)"
     needs: live-build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    container: archlinux:latest
+    timeout-minutes: 40
+    container:
+      image: archlinux:latest
+      options: --privileged
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: live-linux, path: live }
-      - name: "Package tools (a full upgrade first: never -Sy alone)"
-        timeout-minutes: 15
-        run: |
-          for i in 1 2 3; do pacman -Syu --noconfirm --needed python-pipx nodejs npm && break; sleep 10; done
-          pipx install cowsay
-          for i in 1 2 3; do npm install -g is-number && break; sleep 10; done
-      - name: pacman search/install/remove; pipx and npm scan/remove
-        timeout-minutes: 15
-        env:
-          ARCADE_CONTROL_LIVE: pacman:cowsay,pipx=cowsay,npm=is-number
-        run: chmod +x live/live_sources && live/live_sources --nocapture --test-threads=1
+      - name: As a desktop user, one polkit prompt per job
+        timeout-minutes: 35
+        run: sh scripts/live-arch.sh live/live_sources live/live_system
 
-  live-snap:
-    name: "live tests (Ubuntu: snap)"
+  live-ubuntu:
+    name: "live tests (Ubuntu: Flatpak with data, Snap, systemd user unit, snapper, system)"
     needs: live-build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: live-linux, path: live }
-      - name: snap search/install/remove
-        timeout-minutes: 15
-        env:
-          ARCADE_CONTROL_LIVE: snap:hello-world
-        run: chmod +x live/live_sources && sudo -E live/live_sources --nocapture --test-threads=1
+      - name: As the runner user, one polkit prompt per job
+        timeout-minutes: 35
+        run: chmod +x live/* && bash scripts/live-ubuntu.sh live/live_sources live/live_system
 
   live-windows:
-    name: "live tests (Windows: Chocolatey)"
+    name: "live tests (Windows: Chocolatey, winget, Scoop, installers, system)"
     needs: check
-    runs-on: windows-2022
-    timeout-minutes: 45
+    runs-on: windows-2025
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@360a4e93673de6630fac2478bc9e35244b01a759 # 1.88.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-      - name: choco search/install/remove (the runner account is an administrator)
-        timeout-minutes: 30
+      - name: Scoop, an npm package, and two installer entries (per-user and per-machine) whose uninstallers remove them
+        shell: pwsh
+        run: |
+          iex "& {$(irm https://get.scoop.sh)} -RunAsAdmin"
+          npm install -g is-number
+          "$env:USERPROFILE\scoop\shims" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          $u = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcadeLiveUser'
+          New-Item -Force $u | Out-Null
+          Set-ItemProperty $u DisplayName 'Live User App'
+          Set-ItemProperty $u DisplayVersion '1.0'
+          Set-ItemProperty $u Publisher 'Arcade Live'
+          Set-ItemProperty $u UninstallString 'cmd.exe /c reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcadeLiveUser /f'
+          $m = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcadeLiveMachine'
+          New-Item -Force $m | Out-Null
+          Set-ItemProperty $m DisplayName 'Live System App'
+          Set-ItemProperty $m DisplayVersion '1.0'
+          Set-ItemProperty $m Publisher 'Arcade Live'
+          Set-ItemProperty $m UninstallString 'cmd.exe /c reg delete HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcadeLiveMachine /f'
+          Set-ItemProperty $m QuietUninstallString 'cmd.exe /c reg delete HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcadeLiveMachine /f'
+      - name: Sources (search, install, remove)
+        timeout-minutes: 40
         env:
-          ARCADE_CONTROL_LIVE: choco:nano
+          ARCADE_CONTROL_LIVE: choco:nano,winget:jqlang.jq,scoop:jq,npm=is-number,registry=Live User App,registry=Live System App
         run: cargo test --locked -p arcade-control --test live_sources -- --nocapture --test-threads=1
+      - name: Startup, processes, storage, cleanup, system
+        timeout-minutes: 25
+        env:
+          ARCADE_CONTROL_LIVE_SYSTEM: '1'
+        run: cargo test --locked -p arcade-control --test live_system -- --nocapture --test-threads=1
 
   live-macos:
-    name: "live tests (macOS: Homebrew)"
+    name: "live tests (macOS: Homebrew, casks, bundles with data, pkg, system)"
     needs: check
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@360a4e93673de6630fac2478bc9e35244b01a759 # 1.88.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-      - name: brew search/install/remove
+      - name: Build the live test binaries
+        run: |
+          for t in live_sources live_system; do
+            bin=$(cargo test --locked -p arcade-control --test $t --no-run --message-format=json \
+              | python3 -c 'import json,sys; t=sys.argv[1]; print([m["executable"] for m in map(json.loads, sys.stdin) if m.get("reason")=="compiler-artifact" and m.get("executable") and m["target"]["name"]==t][0])' $t)
+            mkdir -p live && cp "$bin" live/$t
+          done
+      - name: An app bundle with its data in ~/Library, and a .pkg installed with installer(8)
+        run: |
+          app=~/Applications/LiveBundle.app
+          mkdir -p "$app/Contents/MacOS"
+          cp /usr/bin/true "$app/Contents/MacOS/LiveBundle"
+          cat > "$app/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.arcade.livebundle</string><key>CFBundleName</key><string>Live Bundle</string><key>CFBundleShortVersionString</key><string>1.0</string><key>CFBundleExecutable</key><string>LiveBundle</string></dict></plist>
+          EOF
+          mkdir -p ~/"Library/Application Support/Live Bundle" ~/Library/Caches/dev.arcade.livebundle
+          echo '{}' > ~/"Library/Application Support/Live Bundle/state.json"
+          echo cache > ~/Library/Caches/dev.arcade.livebundle/c
+          mkdir -p "$RUNNER_TEMP/pkgroot/bin"
+          cp /usr/bin/true "$RUNNER_TEMP/pkgroot/bin/arcade-livepkg"
+          pkgbuild --root "$RUNNER_TEMP/pkgroot" --identifier dev.arcade.livepkg --version 1.0 \
+            --install-location /usr/local/arcade-livepkg "$RUNNER_TEMP/livepkg.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/livepkg.pkg" -target /
+          pkgutil --pkg-info-plist dev.arcade.livepkg
+      - name: Sources as the user (search, install, remove)
         timeout-minutes: 30
         env:
-          ARCADE_CONTROL_LIVE: brew:cowsay
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
-        run: cargo test --locked -p arcade-control --test live_sources -- --nocapture --test-threads=1
+          ARCADE_CONTROL_LIVE: brew:cowsay,cask:rectangle,bundle=Live Bundle+data
+        run: live/live_sources --nocapture --test-threads=1
+      - name: pkg removal as root (the path after the administrator prompt)
+        timeout-minutes: 10
+        env:
+          ARCADE_CONTROL_LIVE: pkg=dev.arcade.livepkg
+        run: |
+          sudo -E live/live_sources --nocapture --test-threads=1
+          test ! -e /usr/local/arcade-livepkg/bin/arcade-livepkg
+      - name: Startup, processes, storage, cleanup, system
+        timeout-minutes: 15
+        env:
+          ARCADE_CONTROL_LIVE_SYSTEM: '1'
+        run: live/live_system --nocapture --test-threads=1
 
   package:
     name: package (${{ matrix.name }})

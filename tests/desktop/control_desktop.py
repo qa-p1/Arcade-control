@@ -116,10 +116,11 @@ try:
         return b.get("description", "").startswith("Arcade Control:") or (b.get("dispatcher") == "exec" and "--toggle" in b.get("arg", ""))
 
     try:
-        bound = d.wait(lambda: [b for b in binds() if ours(b)], 15, "keeper binds")
+        # Both: the keeper binds the apps popup, then the processes popup, one call each.
+        bound = d.wait(lambda: (lambda o: o if len(o) >= 2 else None)([b for b in binds() if ours(b)]), 15, "keeper binds")
     except Exception:
         Path(d.artifact("binds.json")).write_text(json.dumps(binds(), indent=1))
-        bound = []
+        bound = [b for b in binds() if ours(b)]
     check("keeper binds both popups at run time", len(bound) >= 2, [b.get("key") for b in bound])
 
     # --- apps popup: open, placement, popup rule --------------------------------------------------------------

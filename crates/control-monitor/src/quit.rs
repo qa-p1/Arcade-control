@@ -54,6 +54,11 @@ pub fn force_quit(pids: &[u32]) -> Result<(), String> {
 }
 
 pub fn alive(pid: u32) -> bool {
+    // Exited but not yet reaped by its parent (a zombie) is gone: nothing is left to quit.
+    #[cfg(target_os = "linux")]
+    if std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| zombie(&s)) {
+        return false;
+    }
     #[cfg(unix)]
     {
         // SAFETY: signal 0 only checks for existence and permission.
@@ -63,6 +68,12 @@ pub fn alive(pid: u32) -> bool {
     {
         win::alive(pid)
     }
+}
+
+/// `/proc/<pid>/stat`'s state field (after the parenthesised name, which may hold spaces) is Z or X.
+#[cfg(any(target_os = "linux", test))]
+fn zombie(stat: &str) -> bool {
+    stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().next()).is_some_and(|st| st == "Z" || st == "X")
 }
 
 #[cfg(unix)]
@@ -177,5 +188,16 @@ mod tests {
         let mut child = arcade_link::process::command("sleep").arg("30").spawn().unwrap();
         quit(&[child.id()], None).unwrap();
         assert!(!child.wait().unwrap().success());
+    }
+}
+
+#[cfg(test)]
+mod zombie_tests {
+    #[test]
+    fn zombies_are_gone() {
+        assert!(super::zombie("4242 (arcade live) Z 1 4242 4242 0 -1 4194560"));
+        assert!(super::zombie("7 (a) b) X 1"));
+        assert!(!super::zombie("4242 (sleep) S 1 4242 4242 0 -1 4194560"));
+        assert!(!super::zombie("4242 (Z) R 1"));
     }
 }

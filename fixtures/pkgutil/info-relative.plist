@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>install-location</key>
+	<string>usr/local/arcade-livepkg</string>
+	<key>install-time</key>
+	<integer>1756000000</integer>
+	<key>pkg-version</key>
+	<string>1.0</string>
+	<key>pkgid</key>
+	<string>dev.arcade.livepkg</string>
+	<key>volume</key>
+	<string>/</string>
+</dict>
+</plist>

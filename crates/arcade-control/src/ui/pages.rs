@@ -477,7 +477,7 @@ fn undo(c: &mut ControlUi, e: &Entry) {
         return;
     }
     let res: Result<String, String> = match u {
-        Undo::Trash { paths } => restore(paths),
+        Undo::Trash { paths } => crate::exec::restore_trashed(paths),
         Undo::Snapshot { tool, id } => {
             let snap = control_system::snapshots::Snap { id: id.clone(), when: String::new(), description: String::new(), ours: true };
             let (text, _) = control_system::snapshots::rollback(&c.store.cx, &snap);
@@ -510,26 +510,6 @@ fn undo(c: &mut ControlUi, e: &Entry) {
             c.toast(&m, Tone::Ok);
         }
         Err(m) => c.toast(&m, Tone::Neutral),
-    }
-}
-
-/// Puts Trashed items back (Linux, Windows); macOS's Trash has no API for it.
-fn restore(paths: &[PathBuf]) -> Result<String, String> {
-    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
-    {
-        let items: Vec<trash::TrashItem> =
-            trash::os_limited::list().map_err(|e| e.to_string())?.into_iter().filter(|i| paths.contains(&i.original_path())).collect();
-        if items.is_empty() {
-            return Err("Those items aren't in the Trash any more.".into());
-        }
-        let n = items.len();
-        trash::os_limited::restore_all(items).map_err(|e| format!("Couldn't put them back: {e}"))?;
-        Ok(format!("Put back {n} item{}.", if n == 1 { "" } else { "s" }))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = paths;
-        Err("Open the Trash in Finder and choose Put Back.".into())
     }
 }
 

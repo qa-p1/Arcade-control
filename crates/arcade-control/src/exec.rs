@@ -19,7 +19,7 @@ impl Executor for Exec {
         match step {
             Step::Run { cmd } => {
                 log(&format!("$ {}", cmd.display()));
-                let mut c = arcade_link::process::command(&cmd.program);
+                let mut c = control_sources::program(&cmd.program);
                 c.args(&cmd.args);
                 for (k, v) in &cmd.env {
                     c.env(k, v);
@@ -29,6 +29,7 @@ impl Executor for Exec {
                 }
                 match control_elevate::run::stream(c, log, cancel)? {
                     0 => Ok(()),
+                    code if cmd.ok_codes.contains(&code) => Ok(()),
                     code => Err(format!("{} exited with {code}", cmd.program)),
                 }
             }
@@ -41,7 +42,7 @@ impl Executor for Exec {
                 if existing.is_empty() {
                     return Ok(());
                 }
-                trash::delete_all(existing).map_err(|e| format!("Couldn't move to the Trash: {e}"))
+                trash_thread(|| trash::delete_all(existing)).map_err(|e| format!("Couldn't move to the Trash: {e}"))
             }
             Step::Write { path, text } => {
                 log(&format!("Writing {}", path.display()));
@@ -107,5 +108,34 @@ fn verify(cx: &ScanCx, checks: &[Check], log: &mut dyn FnMut(&str)) -> Result<()
         Ok(())
     } else {
         Err(format!("Still there after the job: {}", left.join(", ")))
+    }
+}
+
+/// Runs a Trash call on a thread of its own. On Windows the `trash` crate starts COM single-threaded on the calling
+/// thread and panics if that thread already uses COM another way (sysinfo starts it multithreaded); a fresh thread
+/// always starts clean.
+pub fn trash_thread<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|s| s.spawn(f).join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+}
+
+/// Puts Trashed items back (Linux, Windows); macOS's Trash has no API for it.
+pub fn restore_trashed(paths: &[std::path::PathBuf]) -> Result<String, String> {
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+    {
+        trash_thread(|| {
+            let items: Vec<trash::TrashItem> =
+                trash::os_limited::list().map_err(|e| e.to_string())?.into_iter().filter(|i| paths.contains(&i.original_path())).collect();
+            if items.is_empty() {
+                return Err("Those items aren't in the Trash any more.".into());
+            }
+            let n = items.len();
+            trash::os_limited::restore_all(items).map_err(|e| format!("Couldn't put them back: {e}"))?;
+            Ok(format!("Put back {n} item{}.", if n == 1 { "" } else { "s" }))
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = paths;
+        Err("Open the Trash in Finder and choose Put Back.".into())
     }
 }

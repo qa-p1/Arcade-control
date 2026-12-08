@@ -18,6 +18,9 @@ pub struct Cmd {
     /// Folder to run in.
     #[serde(default)]
     pub cwd: Option<PathBuf>,
+    /// Exit codes besides 0 that still mean done, e.g. `launchctl bootout` of an agent that isn't loaded (3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ok_codes: Vec<i32>,
 }
 
 impl Cmd {
@@ -30,6 +33,10 @@ impl Cmd {
     }
     pub fn args<I: IntoIterator<Item = S>, S: Into<String>>(mut self, a: I) -> Cmd {
         self.args.extend(a.into_iter().map(Into::into));
+        self
+    }
+    pub fn ok_code(mut self, code: i32) -> Cmd {
+        self.ok_codes.push(code);
         self
     }
     pub fn env(mut self, k: &str, v: &str) -> Cmd {

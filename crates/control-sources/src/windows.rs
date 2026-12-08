@@ -288,9 +288,9 @@ impl Source for Scoop {
     fn plan_remove(&self, cx: &ScanCx, recs: &[Record], opts: RemoveOpts) -> Result<Plan, String> {
         let mut plan = Plan::new(if recs.len() == 1 { format!("Uninstall {}", recs[0].name) } else { format!("Uninstall {} Scoop apps", recs.len()) });
         for r in recs {
-            let mut c = Cmd::new("scoop", &["uninstall"]);
+            // Never --purge: the persisted data goes to the Recycle Bin below, so it can be put back.
+            let c = Cmd::new("scoop", &["uninstall"]);
             if opts.data {
-                c = c.arg("--purge");
                 let persist = Self::root(cx).join("persist").join(&r.id);
                 if persist.is_dir() {
                     let s = crate::tree_size(&persist);
@@ -300,7 +300,11 @@ impl Source for Scoop {
             plan = plan.step(Step::Run { cmd: c.arg(&r.id) });
             plan.effects.removes.push((format!("{} {}", r.name, r.version), r.install_path.as_deref().map(crate::tree_size)));
         }
-        plan.review.method = format!("scoop uninstall{}", if opts.data { " --purge" } else { "" });
+        let data: Vec<_> = plan.effects.data.iter().map(|d| d.0.clone()).collect();
+        if !data.is_empty() {
+            plan.steps.push(Step::Trash { paths: data });
+        }
+        plan.review.method = format!("scoop uninstall{}", if opts.data { "; its persisted data goes to the Recycle Bin" } else { "" });
         plan.steps.push(Step::Verify { checks: recs.iter().map(|r| Check::Gone { source: SourceId::Scoop, id: r.id.clone() }).collect() });
         plan.rescan = vec![SourceId::Scoop];
         Ok(plan)
