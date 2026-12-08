@@ -409,7 +409,7 @@ pub fn head(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
 }
 
 pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
-    let full = ui.max_rect();
+    let full = ui.available_rect_before_wrap();
     let wide = c.shape == Shape::Full;
     let list_w = if wide { (full.width() * 0.6).max(420.0) } else { 500.0 };
     let left = Rect::from_min_max(full.min, egui::pos2(full.left() + list_w, full.bottom()));

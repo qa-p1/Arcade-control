@@ -272,14 +272,21 @@ pub fn installed_head(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         x += w;
     }
     ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.add_space(20.0);
-        for (s, (n, sz)) in parts.iter().take(8) {
-            let (d, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-            ui.painter().circle_filled(d.center(), 3.5, widgets::source_colour(*s));
-            ui.label(egui::RichText::new(format!("{} {n} · {}", s.label(), fsize(*sz))).size(11.5).color(colour(p.muted)));
-            ui.add_space(6.0);
-        }
+    egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 0, bottom: 0 }).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (s, (n, sz)) in parts.iter().take(8) {
+                // One legend entry never breaks across lines.
+                ui.horizontal(|ui| {
+                    let (d, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                    ui.painter().circle_filled(d.center(), 3.5, widgets::source_colour(*s));
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(format!("{} {n} · {}", s.label(), fsize(*sz))).size(11.5).color(colour(p.muted)))
+                            .wrap_mode(egui::TextWrapMode::Extend),
+                    );
+                });
+                ui.add_space(6.0);
+            }
+        })
     });
     ui.add_space(6.0);
     ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), egui::Stroke::new(1.0, colour(p.line)));
@@ -287,7 +294,7 @@ pub fn installed_head(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
 
 /// The two panes: list left, details/review right.
 pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
-    let full = ui.max_rect();
+    let full = ui.available_rect_before_wrap();
     let list_w = if c.shape == Shape::Full { (full.width() * 0.52).max(380.0) } else { 470.0 };
     let left = Rect::from_min_max(full.min, egui::pos2(full.left() + list_w, full.bottom()));
     let right = Rect::from_min_max(egui::pos2(left.right(), full.top()), full.max);
@@ -544,7 +551,7 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
                 kit.notice(ui, &control_core::text::couldnt("read its details", &e, "Press Ctrl+Enter, then Escape, to try again."), Tone::Warn);
             }
             Some(Ok(d)) => {
-                for (k, v) in &d.fields {
+                for (k, v) in d.fields.iter().filter(|(_, v)| !v.trim().is_empty()) {
                     widgets::field(ui, kit, k, v, false);
                 }
                 if !d.depends.is_empty() {
@@ -809,7 +816,7 @@ pub fn log_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, id: u64) {
 pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let p = kit.palette;
     if let Pane::Review(_) | Pane::Log(_) = c.pane {
-        let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect().shrink2(Vec2::new(24.0, 16.0))));
+        let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap().shrink2(Vec2::new(24.0, 16.0))));
         if let Pane::Log(id) = c.pane {
             log_pane(c, &mut ru, kit, id);
         } else {

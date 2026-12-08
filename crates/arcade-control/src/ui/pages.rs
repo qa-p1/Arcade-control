@@ -535,7 +535,7 @@ fn restore(paths: &[PathBuf]) -> Result<String, String> {
 
 pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     if matches!(c.pane, Pane::Review(_) | Pane::Log(_)) {
-        let full = ui.max_rect();
+        let full = ui.available_rect_before_wrap();
         let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(full.shrink2(Vec2::new(24.0, 16.0))));
         match c.pane {
             Pane::Log(id) => super::apps::log_pane(c, &mut ru, kit, id),
@@ -543,7 +543,7 @@ pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         }
         return;
     }
-    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect().shrink2(Vec2::new(20.0, 12.0))));
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap().shrink2(Vec2::new(20.0, 12.0))));
     let ui = &mut inner;
     match c.page {
         Page::Startup => startup(c, ui, kit),

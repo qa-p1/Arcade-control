@@ -44,6 +44,7 @@ fn check_updates() -> ExitCode {
 
 fn main() -> ExitCode {
     let started = Instant::now();
+    runtime::cap_malloc_arenas();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = match cli::parse(&args) {
         Ok(c) => c,
@@ -133,7 +134,7 @@ impl Waker {
 
 fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     runtime::install_crash_reports(NAME, VERSION, runtime::crash_dir(ID));
-    let _lock = match handoff::acquire() {
+    let instance = match handoff::acquire() {
         Ok(Some(l)) => l,
         _ => {
             // RT-1: the running one takes our command line.
@@ -159,6 +160,20 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     let theme = store.settings.theme.clone();
     let (ui_tx, ui_rx) = channel::<UiCmd>();
     let loc = Locations::discover();
+    // RT-1 hand-off: Control's own channel, on whatever the Link switch says.
+    {
+        let tx = Mutex::new(ui_tx.clone());
+        let wake = wake.clone();
+        let handler: handoff::Handler = Arc::new(move |args: Vec<String>| {
+            let c = link::window_command(&args)?;
+            tx.lock().map_err(|_| "ui".to_string())?.send(c).map_err(|_| "the window closed".to_string())?;
+            wake();
+            Ok(())
+        });
+        if let Err(e) = handoff::serve(&instance, handler) {
+            eprintln!("arcade-control: Couldn't listen for a second start: {e}");
+        }
+    }
     let server = if link_on {
         let _ = arcade_link::manifest::write_manifest(&loc, &link::manifest());
         let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()) });
@@ -197,6 +212,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             u.close = false;
             u.opened_at = Some(opened);
             u.first_paint = None;
+            u.trimmed = false;
             // Open from the cache, refresh behind it.
             if !frozen && u.store.scanning == 0 {
                 u.store.rescan(&[]);
@@ -245,6 +261,12 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             if let Some(fp) = u.first_paint {
                 eprintln!("arcade-control: first paint {} ms", fp.as_millis());
             }
+        }
+        // Hidden: stop sampling and give memory back (Link W0/W3b) before waiting.
+        u.procs.stop();
+        runtime::trim();
+        if keep_ready {
+            runtime::page_out_hidden();
         }
         // Headless: jobs keep running (decision 14); a hand-off reopens the window.
         let reopen = loop {

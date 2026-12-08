@@ -14,5 +14,5 @@ if [ -n "$KEYS" ]; then w=$(xdotool search --sync --name "Arcade Control" | head
 import -window root "$out"
 kill $pid 2>/dev/null || true
 wait $pid 2>/dev/null || true
-cat "$home/log" | grep -v "^ " | head -5
+grep -v "^ " "$home/log" | uniq -c | tail -${LOGN:-5}
 rm -rf "$home"

@@ -41,6 +41,11 @@ pub fn kit_ctx(ctx: &egui::Context) -> Kit {
 /// Link's `apply` plus the accent patch on both styles.
 pub fn apply(ctx: &egui::Context, setting: &str) {
     arcade_link::design::egui::apply(ctx, setting, ID);
+    // Lists keep their right column clear of the scroll bar.
+    ctx.all_styles_mut(|s| {
+        s.spacing.scroll = egui::style::ScrollStyle::solid();
+        s.spacing.scroll.bar_width = 6.0;
+    });
     if link_knows() {
         return;
     }

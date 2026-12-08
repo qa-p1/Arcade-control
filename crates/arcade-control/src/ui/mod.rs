@@ -203,6 +203,8 @@ pub struct ControlUi {
     pub opened_at: Option<Instant>,
     /// First frame painted after a show (for the R1 measurement).
     pub first_paint: Option<Duration>,
+    /// Link W0: one trim once the window has settled after each open.
+    pub trimmed: bool,
     pub ctx: Option<Context>,
 }
 
@@ -234,6 +236,7 @@ impl ControlUi {
             resized_to: None,
             opened_at: None,
             first_paint: None,
+            trimmed: false,
             ctx: None,
         }
     }
@@ -737,6 +740,10 @@ impl ControlUi {
         self.toasts.retain(|t| t.show(ctx, &kit));
         if let (Some(at), None) = (self.opened_at, self.first_paint) {
             self.first_paint = Some(at.elapsed());
+        }
+        if !self.trimmed && self.opened_at.is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {
+            self.trimmed = true;
+            arcade_link::runtime::trim();
         }
         // Live surfaces: the sampler wakes us; jobs wake us; a slow tick for clocks.
         ctx.request_repaint_after(Duration::from_millis(if self.running_jobs() > 0 { 250 } else { 1000 }));

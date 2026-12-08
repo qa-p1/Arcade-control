@@ -346,8 +346,10 @@ pub fn fixture(rel: &str) -> String {
 /// A fresh temporary root for a test (`root/home/u` exists).
 #[doc(hidden)]
 pub fn temp_root(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("control-src-{tag}-{}", std::process::id()));
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = std::env::temp_dir().join(format!("control-src-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(d.join("home/u")).unwrap();
+    std::fs::create_dir_all(d.join("home/u")).unwrap_or_else(|e| panic!("{}: {e}", d.display()));
     d
 }

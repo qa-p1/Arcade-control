@@ -50,6 +50,16 @@ pub struct ControlHandler {
     pub wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
+/// A second start's command line, as a command for the window (RT-1).
+pub fn window_command(args: &[String]) -> Result<UiCmd, String> {
+    match crate::cli::parse(args) {
+        Ok(crate::cli::Cmd::Show { page, query, path }) => Ok(UiCmd::Show { page, query, path }),
+        Ok(crate::cli::Cmd::Toggle(p)) => Ok(UiCmd::Toggle(p)),
+        Ok(crate::cli::Cmd::Quit) => Ok(UiCmd::Quit),
+        _ => Err("not a window command".into()),
+    }
+}
+
 impl ControlHandler {
     fn to_ui(&self, c: UiCmd) -> Result<Reply, LinkError> {
         let Some(tx) = &self.ui else { return Err(LinkError::unavailable("Arcade Control isn't showing a window in this mode")) };
@@ -92,11 +102,9 @@ impl Handler for ControlHandler {
             }
             "control.cli" => {
                 let args: Vec<String> = req.options.get("args").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default();
-                match crate::cli::parse(&args) {
-                    Ok(crate::cli::Cmd::Show { page, query, path }) => self.to_ui(UiCmd::Show { page, query, path }),
-                    Ok(crate::cli::Cmd::Toggle(p)) => self.to_ui(UiCmd::Toggle(p)),
-                    Ok(crate::cli::Cmd::Quit) => self.to_ui(UiCmd::Quit),
-                    _ => Err(LinkError::unsupported("not a window command")),
+                match window_command(&args) {
+                    Ok(c) => self.to_ui(c),
+                    Err(e) => Err(LinkError::unsupported(&e)),
                 }
             }
             "control.sysinfo" => {
