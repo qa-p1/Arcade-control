@@ -283,11 +283,20 @@ fn processes(work: &Path) {
     let bystander = exe_copy(work, "arcade-live-bystander");
     // The app's helper, left running after the app itself exited (T3 Code's leftover backend).
     let quoted = app.display().to_string();
-    let launcher = if cfg!(windows) {
-        command("cmd").args(["/c", "start", "\"\"", "/b", &quoted]).args(long_args()).status()
-    } else {
-        command("sh").args(["-c", &format!("'{quoted}' {} >/dev/null 2>&1 &", long_args().join(" "))]).status()
+    #[cfg(windows)]
+    let launcher = {
+        // `start "" /b` exactly as typed: Rust would escape the empty title into `"\"\""`, which cmd misreads. The
+        // helper gets no handles to this test's output, so it can't hold the CI log open.
+        use std::os::windows::process::CommandExt;
+        command("cmd")
+            .raw_arg(format!("/c start \"\" /b \"{quoted}\" {}", long_args().join(" ")))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
     };
+    #[cfg(not(windows))]
+    let launcher = { command("sh").args(["-c", &format!("'{quoted}' {} >/dev/null 2>&1 &", long_args().join(" "))]).status() };
     assert!(launcher.unwrap().success());
     let mut other = command(&bystander).args(long_args()).stdout(std::process::Stdio::null()).spawn().unwrap();
 

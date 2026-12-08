@@ -1,0 +1,46 @@
+{
+  "root": [
+    {
+      "subvolume": "/srv/arcade-btrfs",
+      "number": 0,
+      "default": false,
+      "active": false,
+      "type": "single",
+      "pre-number": null,
+      "date": "",
+      "user": "root",
+      "used-space": null,
+      "cleanup": "",
+      "description": "current",
+      "userdata": null
+    },
+    {
+      "subvolume": "/srv/arcade-btrfs",
+      "number": 1,
+      "default": false,
+      "active": false,
+      "type": "pre",
+      "pre-number": null,
+      "date": "2026-12-08 08:55:06",
+      "user": "root",
+      "used-space": null,
+      "cleanup": "number",
+      "description": "arcade-control: before Install Hello World",
+      "userdata": null
+    },
+    {
+      "subvolume": "/srv/arcade-btrfs",
+      "number": 2,
+      "default": false,
+      "active": false,
+      "type": "post",
+      "pre-number": 1,
+      "date": "2026-12-08 08:55:08",
+      "user": "root",
+      "used-space": null,
+      "cleanup": "number",
+      "description": "arcade-control: before Install Hello World",
+      "userdata": null
+    }
+  ]
+}

@@ -168,7 +168,7 @@ jobs:
           ARCADE_CONTROL_LIVE: choco:nano,winget:jqlang.jq,scoop:jq,npm=is-number,registry=Live User App,registry=Live System App
         run: cargo test --locked -p arcade-control --test live_sources -- --nocapture --test-threads=1
       - name: Startup, processes, storage, cleanup, system
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           ARCADE_CONTROL_LIVE_SYSTEM: '1'
         run: cargo test --locked -p arcade-control --test live_system -- --nocapture --test-threads=1

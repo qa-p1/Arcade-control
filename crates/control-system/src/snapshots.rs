@@ -164,6 +164,10 @@ mod tests {
         let s = parse_snapper(&fixture("snapper/0.11/list.json"), "root");
         assert_eq!(s.len(), 2);
         assert!(s[1].ours && !s[0].ours);
+        // Recorded on Ubuntu 24.04 (snapper 0.10.6) in CI, `snapper -c root --jsonout list` after Control's pre/post pair.
+        let r = parse_snapper(&fixture("snapper/0.10.6/list-jsonout.json"), "root");
+        assert_eq!(r.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["1", "2"]);
+        assert!(r.iter().all(|x| x.ours && x.when.starts_with("2026-12-08 08:55:0")));
         let mut p =
             Plan::new("Uninstall linux-zen").step(Step::Elevated { ops: vec![Op::PacmanRemove { packages: vec!["linux-zen".into()], cascade_deps: true }] });
         let t = Tool::Snapper { config: "root".into() };
