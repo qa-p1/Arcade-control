@@ -15,6 +15,7 @@ Exit 0 when every check passes, 1 otherwise. It runs in CI through Link's deskto
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,7 +50,8 @@ def start(*args):
 def check(name, ok, detail=""):
     status = "PASS" if ok else "FAIL"
     if not ok:
-        d.screenshot(name.replace(" ", "-").replace("/", "-").lower()[:60])
+        # Artifact names may not hold : " < > | * ? or CR/LF, so keep letters, digits and dashes only.
+        d.screenshot(re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60])
     results.append((status, name, detail))
     print(f"{status} {name}{': ' + str(detail) if detail else ''}", flush=True)
     return ok
