@@ -14,9 +14,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `--silent`, `--no-launch`, `--channel stable|nightly` (recorded in the install receipt) and `--keep-download`. The
   package checks in CI and Gates install with Tools' exact arguments.
 
+- `serde` 1.0.229 was yanked from crates.io; the lockfile moves to 1.0.230.
+
 ### Packages
-- Linux AppImage and Windows installer only. GitHub had no macOS runners, so there is no macOS DMG for 1.0.1; macOS
-  stays on 1.0.0 until a later release includes one.
+- Linux AppImage, Windows installer and macOS DMG. Release can now skip macOS (`macos: false`) when GitHub has no
+  macOS runners; 1.0.1 did not need it.
 
 ## [1.0.0] - 2026-12-09
 
