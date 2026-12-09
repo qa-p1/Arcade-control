@@ -14,6 +14,7 @@ parser.add_argument('built', type=Path)
 parser.add_argument('output', type=Path)
 parser.add_argument('--channel', choices=['stable', 'beta', 'nightly'], required=True)
 parser.add_argument('--notes', required=True)
+parser.add_argument('--no-macos', action='store_true', help='Linux and Windows only (Release with macOS off)')
 args = parser.parse_args()
 version = subprocess.check_output([sys.executable, str(ROOT / 'scripts/check-version.py')], text=True).strip()
 args.output.mkdir(parents=True, exist_ok=False)
@@ -25,9 +26,11 @@ subprocess.run([sys.executable, str(ROOT / 'tools/arcade-release.py'), '--id', '
                 '--channel', channel, '--notes', args.notes, '--windows-installer', 'inno', str(args.output)], check=True)
 manifest = json.loads((args.output / 'arcade-release.json').read_text())
 assert manifest['channel'] == channel
-assert {(a['os'], a['kind']) for a in manifest['assets']} == {('linux', 'appimage'), ('windows', 'inno'), ('macos', 'dmg')}
-assert len(manifest['assets']) == 3
-assert next(a for a in manifest['assets'] if a['os'] == 'macos')['arch'] == 'universal'
+expected = {('linux', 'appimage'), ('windows', 'inno')} | (set() if args.no_macos else {('macos', 'dmg')})
+assert {(a['os'], a['kind']) for a in manifest['assets']} == expected
+assert len(manifest['assets']) == len(expected)
+if not args.no_macos:
+    assert next(a for a in manifest['assets'] if a['os'] == 'macos')['arch'] == 'universal'
 checksums = dict((name.lstrip('*'), digest) for digest, name in (line.split(None, 1) for line in (args.output / 'SHA256SUMS.txt').read_text().splitlines()))
 for asset in manifest['assets']:
     path = args.output / asset['file']
