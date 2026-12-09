@@ -37,7 +37,7 @@ Owner decisions from the planning conversation of 2026-12-08, with the reason wh
 | 31 | Snapshots before kernel/core updates by default; opt-in for others | Owner delegated |
 | 32 | Shortcuts: Linux Super+U / Super+Shift+U; Windows Ctrl+Alt+U / Ctrl+Alt+P; macOS ⌃⌥U / ⌃⌥P | Win+U, Ctrl+Shift+Esc and ⌘U are taken by the systems. Caelestia's Super+U is removed by the owner; Control never edits config |
 | 33 | Accent: crate orange `#c2410c` / `#fb923c` (proposal) | The one hue family the fleet doesn't use; must pass the kit's contrast checks |
-| 34 | 1.0.1 ships for Linux and Windows only; the macOS DMG waits for a later release (2026-12-09) | GitHub had no macOS runners for hours and the owner said to stop waiting on them. Release, the tag workflow and Gates take `macos: false` for this; push and pull-request CI still run macOS. Mac users stay on 1.0.0 until an rc with a DMG is promoted |
+| 34 | 1.0.1 ships for Linux and Windows only; the macOS DMG waits for a later release (2026-12-09) | GitHub had no macOS runners for hours and the owner said to stop waiting on them. Release, the tag workflow and Gates take `macos: false` for this; push and pull-request CI still run macOS. Mac users stay on 1.0.0 until an rc with a DMG is promoted. **Update:** macOS runners came back before 1.0.1 shipped, so 1.0.1 (rc.3) was built with macOS on and includes the DMG; the switch stays for next time |
 
 ## Decided by Claude, owner to confirm
 
