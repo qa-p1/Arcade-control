@@ -286,7 +286,7 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 10
         run: |
-          Xvfb :99 -screen 0 1920x1080x24 & sleep 2
+          scripts/xvfb-up.sh :99
           set -o pipefail
           DISPLAY=:99 python3 scripts/budgets.py target/release/arcade-control | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Windows silent install/uninstall (CI account only)
