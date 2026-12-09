@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       previous:
-        description: An earlier release candidate to upgrade from (e.g. v1.0.0-rc.1); empty skips the upgrade gate
+        description: An earlier rc or stable release to upgrade from (e.g. v1.0.0); empty skips the upgrade gate
         default: ""
       macos:
         description: Check the published DMG. Off for an rc published without one (Release with macOS off).
@@ -50,15 +50,17 @@ jobs:
           tag="${GITHUB_REF#refs/tags/}"
           [[ "$GITHUB_REF" == refs/tags/* && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]] \
             || { echo "::error::run the gates on an rc tag (got $GITHUB_REF)"; exit 1; }
-          check() {  # check TAG DIR
+          check() {  # check TAG DIR: an rc is a prerelease on the test channel, a stable release is on stable
             for i in 1 2 3; do gh release download "$1" --repo "$GITHUB_REPOSITORY" --dir "$2" --clobber && break; sleep 15; done
-            [ "$(gh release view "$1" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true ] \
-              || { echo "::error::$1 is not a prerelease"; exit 1; }
+            pre="$(gh release view "$1" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)"
+            if [[ "$1" == *-rc.* ]]; then want=test; [ "$pre" = true ] || { echo "::error::$1 is not a prerelease"; exit 1; }
+            else want=stable; [ "$pre" = false ] || { echo "::error::$1 is a prerelease"; exit 1; }; fi
             (cd "$2" && sha256sum -c SHA256SUMS.txt)
-            python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); c=m.get("channel"); assert c=="test", c' "$2/manifest.json"
+            python3 -c 'import json,sys; c=json.load(open(sys.argv[1])).get("channel"); assert c==sys.argv[2], c' "$2/manifest.json" "$want"
             ls -la "$2"
           }
           check "$tag" rc
+          # previous: an earlier rc, or the last stable release (the 1.0.0 -> 1.0.1 upgrade)
           if [ -n "$PREVIOUS" ]; then check "$PREVIOUS" previous; fi
           mkdir -p appimage && cp rc/*.AppImage appimage/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
