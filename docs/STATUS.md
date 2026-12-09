@@ -84,6 +84,22 @@ Arch, Hyprland, Caelestia (2026-12-09):
 
 ## Merged
 
+- **Arcade Control 1.0.1 is the stable release** (2026-12-09), promoted from `v1.0.1-rc.5` (Promote run 48259090144):
+  universal DMG, Windows installer, AppImage, signed `manifest.json`. macOS runners were back, so 1.0.1 includes the
+  DMG after all. Gates on rc.5, previous = `v1.0.0` (run 48257859672): all 10 jobs green (Hyprland e2e on the one
+  allowed re-run: the launcher check failed once and passed on the re-run, as it did on 1.0.0's Gates and #19's CI).
+- Arcade-control #19 (a6a0a31): Gates take the last stable release as the upgrade source (an rc must be a
+  test-channel prerelease, a stable release must be on the stable channel); `scripts/xvfb-up.sh` waits until Xvfb
+  accepts clients instead of a fixed 2 s sleep, which had raced on a slow runner.
+- Arcade-control #18 (7ab0501): serde 1.0.229 was yanked (cargo deny stopped `v1.0.1-rc.3`); lockfile to 1.0.230,
+  notices regenerated, CHANGELOG and DECISIONS 34 say 1.0.1 ships with macOS. `v1.0.1-rc.4` published, but its Gates
+  stopped at "v1.0.0 is not a prerelease" (fixed in #19); `v1.0.1-rc.2` (macOS off) was cancelled once runners
+  were back.
+- Arcade-control #16 (66009d6): a `macos` switch on tag → Release → CI and Gates (default on), for when GitHub has
+  no macOS runners. Not needed for 1.0.1.
+- Arcade-control #11, Arcade-Link #103, Arcade-tools #91: committed `.claude/settings.json` (attribution off) and a
+  `CLAUDE.md` rule: no Claude co-author or session lines; commits under the owner's identity.
+
 - Arcade-control #15 (38a96fb): 1.0.1, `--install` takes Link's whole install contract (`--channel`,
   `--keep-download`); the package checks install with Tools' exact arguments. All 15 checks green (the macOS jobs
   missed runners once and got them on the re-run). Folded in #14's STATUS (closed).
@@ -130,22 +146,18 @@ Arch, Hyprland, Caelestia (2026-12-09):
 
 ## Open PRs
 
-- Arcade-control (this branch): Release without macOS (owner's call), DECISIONS, CHANGELOG and STATUS.
-
+- Arcade-control (this branch): failure screenshots in the desktop e2e get artifact-safe names (a colon in
+  "Escape: full app → apps popup" made the upload fail), and this STATUS.
 
 ## Next
 
-1. Merge this branch (a `macos` switch for tag → Release → CI, and Gates). Owner's call: 1.0.1 ships for Linux and
-   Windows only, since GitHub had no macOS runners (`v1.0.1-rc.1` was tagged at 38a96fb, and its Release was
-   cancelled after waiting for a macOS runner; nothing was published from it).
-2. Tag `v1.0.1-rc.2` with macos off → Release → Gates (previous = `v1.0.0`, macos off) → Promote.
-3. Install Control 1.0.1 through Tools 1.2.0 on the owner's Arch desktop, then LOCAL-PROMPTS A, B and C there
-   (D on the Windows machine; E waits for a release with a DMG): any failure becomes a 1.0.x fix.
-4. A later rc with macOS on, once runners are back, to give Mac users 1.0.1+.
-5. Link: make conformance install with `--channel stable` too, so every app is checked against Tools' exact
+1. Install Control 1.0.1 through Tools 1.2.0 on the owner's machines, then LOCAL-PROMPTS A, B and C on the Arch
+   desktop, D on Windows and E on a Mac: any failure becomes a 1.0.x fix.
+2. Link: make conformance install with `--channel stable` too, so every app is checked against Tools' exact
    arguments (Link SPEC's `--install [--silent] [--no-launch] [--channel C]`).
-6. Finish the rotation: set the new key on the other apps' repos at their next rotation; drop 960D066D55F93A94 from
+3. Finish the rotation: set the new key on the other apps' repos at their next rotation; drop 960D066D55F93A94 from
    Tools one release after that.
+4. Dependabot PRs (#3–#6, #17) are untouched; #3 would downgrade arcade-link to v1.2.0 and should be closed.
 
 ## Open / blocked
 
