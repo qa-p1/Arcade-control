@@ -638,7 +638,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
             if r.clicked() {
                 clicked = Some(i);
             }
-            if selected {
+            if selected && c.follow_sel {
                 r.scroll_to_me(None);
             }
         }

@@ -262,7 +262,7 @@ pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 ui.spacing_mut().item_spacing.x = GAP;
                 for (k, card) in row.iter().enumerate() {
                     let i = r * cols + k;
-                    if let Some(a) = card_ui(ui, kit, card, cw, i == c.sel) {
+                    if let Some(a) = card_ui(ui, kit, card, cw, i == c.sel, c.follow_sel) {
                         let picked = (card.name.clone(), card.offers.clone(), card.pick, card.installed, card.summary.clone());
                         act = Some(match a {
                             CardAct::Select => Box::new(move |c: &mut ControlUi| c.sel = i),
@@ -302,10 +302,10 @@ enum CardAct {
     Go,
 }
 
-fn card_ui(ui: &mut Ui, kit: &Kit, card: &Card, w: f32, selected: bool) -> Option<CardAct> {
+fn card_ui(ui: &mut Ui, kit: &Kit, card: &Card, w: f32, selected: bool, follow: bool) -> Option<CardAct> {
     let p = kit.palette;
     let (rect, r) = ui.allocate_exact_size(Vec2::new(w, CARD_H), Sense::click());
-    if selected {
+    if selected && follow {
         r.scroll_to_me(None);
     }
     let (fill, edge) = if selected {

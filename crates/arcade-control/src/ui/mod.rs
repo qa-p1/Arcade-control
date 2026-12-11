@@ -191,6 +191,13 @@ pub struct ControlUi {
     pub page: Page,
     pub query: String,
     pub sel: usize,
+    /// Scroll the selected row into view this frame. True only on the frame the
+    /// selection (or the page, shape or search) changed: asking every frame pinned
+    /// the list to the selected row, so the once-a-second repaint pulled the user's
+    /// mouse-wheel scroll back (to the top, since the selection starts at row 0).
+    pub follow_sel: bool,
+    /// What `follow_sel` last followed: (page, shape, selected row, search).
+    followed: Option<(Page, Shape, usize, String)>,
     pub marks: BTreeSet<String>,
     pub pane: Pane,
     pub show_all: bool,
@@ -233,6 +240,8 @@ impl ControlUi {
             page: Page::Installed,
             query: String::new(),
             sel: 0,
+            follow_sel: true,
+            followed: None,
             marks: BTreeSet::new(),
             pane: Pane::Live,
             show_all: false,
@@ -319,6 +328,8 @@ impl ControlUi {
         self.pane = Pane::Live;
         self.close = false;
         self.sel = 0;
+        // A fresh show starts on the first row even if it was already selected.
+        self.followed = None;
     }
 
     pub fn go(&mut self, p: Page) {
@@ -795,6 +806,13 @@ impl ControlUi {
                 self.sel = self.procs.rows.len().saturating_sub(1);
             }
             self.skip_captions(false);
+        }
+        self.follow_sel = !self
+            .followed
+            .as_ref()
+            .is_some_and(|(page, shape, sel, query)| *page == self.page && *shape == self.shape && *sel == self.sel && *query == self.query);
+        if self.follow_sel {
+            self.followed = Some((self.page, self.shape, self.sel, self.query.clone()));
         }
         match self.shape {
             Shape::Popup(_) => self.popup(ctx, &kit),

@@ -5,6 +5,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lists no longer jump back to the top while you scroll.** Every page asked for the selected row to be in view on
+  every frame, so the once-a-second repaint pulled a mouse-wheel scroll back to the selection (row 0 on a fresh page).
+  Lists now follow the selection only when it moves: arrow keys, Page Up/Down, Home/End, a new search or page.
+- **Settings is centred and no longer cut off in narrow windows.** The page used the settings *window* width as a
+  fixed column, left-aligned, so below about 1000 px the theme picker, shortcut keys, dropdowns and switches ran off
+  the right edge. It now uses the Link standard content column (at most 980 px, centred, 32/36/72 padding).
+
+### Changed
+
+- **Settings sections follow the Arcade standard order:** General (theme, Keep ready), Shortcuts, Updates, Protected
+  packages, Processes and storage, Connected apps, About. "Advanced" is gone; its two switches moved to General and
+  Connected apps. Source order rows line up with the rows above them.
+
 ## [1.0.2] - 2026-12-11
 
 ### Fixed

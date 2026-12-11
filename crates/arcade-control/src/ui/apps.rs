@@ -385,7 +385,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             if r.double_clicked() {
                 dbl = Some(i);
             }
-            if i == c.sel && c.apps.detail_for.as_ref().is_none_or(|(k, _)| k != &format!("{i}")) {
+            if i == c.sel && c.follow_sel && c.apps.detail_for.as_ref().is_none_or(|(k, _)| k != &format!("{i}")) {
                 r.scroll_to_me(None);
             }
         }
@@ -1114,7 +1114,7 @@ pub fn updates(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                         let i = *i;
                         act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
                     }
-                    if *i == c.sel {
+                    if *i == c.sel && c.follow_sel {
                         out.row.scroll_to_me(None);
                     }
                 }

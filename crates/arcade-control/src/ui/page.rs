@@ -26,6 +26,26 @@ pub fn scroll(ui: &mut Ui, id: &str, body: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// Template A's content column (Link standard §6): at most the kit's content
+/// width, centred in the page, with 32 px above, 36 px sides and 72 px below.
+/// It is never wider than the page, so a narrow window wraps rows instead of
+/// cutting their controls off.
+pub fn centred(ui: &mut Ui, id: &str, body: impl FnOnce(&mut Ui)) {
+    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
+        let full = ui.available_width();
+        let width = (full.min(arcade_link::design::size::CONTENT_MAX) - 72.0).max(0.0);
+        ui.add_space(32.0);
+        ui.horizontal_top(|ui| {
+            ui.add_space(((full - width) / 2.0 - ui.spacing().item_spacing.x).max(0.0));
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                body(ui);
+            });
+        });
+        ui.add_space(72.0);
+    });
+}
+
 /// The page title (21 px), a muted line under it and actions on the right.
 pub fn head(ui: &mut Ui, kit: &Kit, title: &str, sub: &str, actions: impl FnOnce(&mut Ui)) {
     let p = kit.palette;
