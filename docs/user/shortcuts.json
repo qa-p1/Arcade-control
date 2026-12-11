@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "app": "arcade.control",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "groups": [
     {
       "title": "Global",

@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "arcade-control"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "arboard",
  "arcade-link",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "control-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "control-elevate"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "arcade-link",
  "control-core",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "control-monitor"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "arcade-link",
  "control-core",
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "control-sources"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "arcade-link",
  "control-core",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "control-storage"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "control-core",
  "control-sources",
@@ -738,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "control-system"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "arcade-link",
  "control-core",

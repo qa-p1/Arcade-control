@@ -5,6 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-11
+
+### Fixed
+
+- **No console window on Windows launches.** `arcade-control.exe` now builds with the Windows GUI subsystem and
+  attaches safely to a parent console only for CLI commands while preserving redirected stdout/stderr pipes.
+- **Registry uninstall strings with quoted paths containing spaces are preserved** when splitting arguments on Windows.
+- **Rapid `--toggle` handoffs no longer race on Windows Named Pipes**, and `--show services` opens Startup and services.
+- **Windows shortcut settings now verify Start menu shortcuts exist**, report conflicts with reserved Windows shortcuts,
+  and reject unsupported `Win` modifier bindings on `.lnk` shortcuts.
+- **System info reports physical display resolution, refresh rate, and DPI scale on Windows**, and formats RAM/VRAM in
+  binary GiB/MiB.
+- **Multi-file Windows Arcade apps report full install-folder sizes** and show distinct per-app letter tiles.
+- **Keyboard shortcut badges use native `Ctrl+`/`Shift+`/`Enter`/`Del` notation** on Windows and Linux instead of macOS
+  caret symbols.
+
 ## [1.0.1] - 2026-12-09
 
 ### Fixed
