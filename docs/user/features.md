@@ -1,3 +1,9 @@
+---
+title: Features
+order: 3
+since: 1.0.0
+---
+
 # Features
 
 ## Apps

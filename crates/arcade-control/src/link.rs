@@ -18,6 +18,37 @@ pub enum UiCmd {
     Toggle(Popup),
     Uninstall(String),
     Quit,
+    /// Restart (RT-2): close, wait for running jobs, start a successor.
+    Restart,
+}
+
+/// The extra tray-menu items (Tools renders them under Settings in Control's submenu).
+pub const MENU_PROCESSES: &str = "processes";
+pub const MENU_UPDATES: &str = "updates";
+pub const MENU_STORAGE: &str = "storage";
+
+pub fn menu_items() -> Vec<arcade_link::manifest::MenuItem> {
+    use arcade_link::manifest::{MenuItem, MenuKind};
+    let item = |id: &str, title: &str| MenuItem { id: id.into(), title: title.into(), kind: MenuKind::Action, checked: None, enabled: true, effects: Vec::new() };
+    vec![item(MENU_PROCESSES, "Running apps"), item(MENU_UPDATES, "Updates"), item(MENU_STORAGE, "Storage")]
+}
+
+/// The window command for a tray-menu item.
+pub fn menu_command(id: &str) -> Option<UiCmd> {
+    let page = match id {
+        MENU_PROCESSES => "processes",
+        MENU_UPDATES => "updates",
+        MENU_STORAGE => "storage",
+        _ => return None,
+    };
+    Some(UiCmd::Show { page: Some(page.into()), query: None, path: None })
+}
+
+/// The optional Link methods a window-capable Control serves (SPEC §4.3): Tools' tray submenu shows Settings,
+/// the extras and Restart only for what a peer advertises, and its shortcut editor needs `app.shortcuts.set`.
+pub fn methods() -> Vec<String> {
+    use arcade_link::wire::method;
+    [method::APP_SETTINGS, method::APP_RESTART, method::APP_MENU, method::APP_MENU_INVOKE, method::APP_SHORTCUTS_SET].map(String::from).to_vec()
 }
 
 pub fn actions() -> Vec<Action> {
@@ -63,6 +94,7 @@ pub fn window_command(args: &[String]) -> Result<UiCmd, String> {
         Ok(crate::cli::Cmd::Show { page, query, path }) => Ok(UiCmd::Show { page, query, path }),
         Ok(crate::cli::Cmd::Toggle(p)) => Ok(UiCmd::Toggle(p)),
         Ok(crate::cli::Cmd::Quit) => Ok(UiCmd::Quit),
+        Ok(crate::cli::Cmd::Restart) => Ok(UiCmd::Restart),
         _ => Err("not a window command".into()),
     }
 }
@@ -116,6 +148,7 @@ pub fn document() -> arcade_link::manifest::ManifestDocument {
                 event("app.removed", "An app was removed"),
                 event("app.updated", "An app was updated"),
             ],
+            menu: menu_items(),
             docs: Some(Docs { version: crate::VERSION.into() }),
             install: Some(install_method()),
             ..Default::default()
@@ -157,6 +190,32 @@ pub fn set_shortcut(id: &str, accelerator: &str) -> Result<arcade_link::app::Sho
 }
 
 impl Handler for ControlHandler {
+    fn methods(&self) -> Vec<String> {
+        // One-shot mode (`--arcade-invoke`) has no window to open, restart or rebind from.
+        if self.ui.is_some() {
+            methods()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn settings(&self) -> Result<(), LinkError> {
+        self.to_ui(UiCmd::Show { page: Some("settings".into()), query: None, path: None }).map(|_| ())
+    }
+
+    fn restart(&self, _mode: &str) -> Result<(), LinkError> {
+        self.to_ui(UiCmd::Restart).map(|_| ())
+    }
+
+    fn menu(&self) -> Result<Vec<arcade_link::manifest::MenuItem>, LinkError> {
+        Ok(menu_items())
+    }
+
+    fn menu_invoke(&self, id: &str) -> Result<(), LinkError> {
+        let c = menu_command(id).ok_or_else(|| LinkError::unsupported("no such menu item"))?;
+        self.to_ui(c).map(|_| ())
+    }
+
     fn shortcuts_set(&self, id: &str, accelerator: &str) -> Result<arcade_link::app::ShortcutSetResult, LinkError> {
         set_shortcut(id, accelerator)
     }
@@ -291,6 +350,42 @@ mod tests {
         let v: Value = serde_json::from_str(&m.to_json()).unwrap();
         assert_eq!(v["id"], "arcade.control");
         assert_eq!(m.launch.background, vec!["--serve".to_string()]);
+    }
+
+    #[test]
+    fn a_window_instance_advertises_the_standard_menu_methods() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let h = ControlHandler { ui: Some(Mutex::new(tx)), wake: None };
+        let m = h.methods();
+        for want in ["app.settings", "app.restart", "app.menu", "app.menu.invoke", "app.shortcuts.set"] {
+            assert!(m.iter().any(|x| x == want), "{want}");
+        }
+        h.settings().unwrap();
+        assert_eq!(rx.recv().unwrap(), UiCmd::Show { page: Some("settings".into()), query: None, path: None });
+        h.restart("normal").unwrap();
+        assert_eq!(rx.recv().unwrap(), UiCmd::Restart);
+        for item in h.menu().unwrap() {
+            h.menu_invoke(&item.id).unwrap();
+            assert!(matches!(rx.recv().unwrap(), UiCmd::Show { page: Some(_), .. }), "{}", item.id);
+        }
+        assert!(h.menu_invoke("nope").is_err());
+        // One-shot mode has no window: nothing optional is advertised.
+        assert!(ControlHandler { ui: None, wake: None }.methods().is_empty());
+    }
+
+    #[test]
+    fn the_manifest_carries_the_menu() {
+        let doc = document();
+        let ids: Vec<&str> = doc.additions.menu.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["processes", "updates", "storage"]);
+        assert!(doc.additions.menu.iter().all(|m| menu_command(&m.id).is_some()));
+    }
+
+    #[test]
+    fn restart_and_quit_hand_off_to_the_running_window() {
+        assert_eq!(window_command(&["--restart".into()]).unwrap(), UiCmd::Restart);
+        assert_eq!(window_command(&["--quit".into()]).unwrap(), UiCmd::Quit);
+        assert_eq!(window_command(&["--settings".into()]).unwrap(), UiCmd::Show { page: Some("settings".into()), query: None, path: None });
     }
 
     #[test]

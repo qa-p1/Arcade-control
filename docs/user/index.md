@@ -1,3 +1,9 @@
+---
+title: Arcade Control
+order: 1
+since: 1.0.0
+---
+
 # Arcade Control
 
 Arcade Control is one place for the software on your computer: the apps you have and the ones you can get, what is

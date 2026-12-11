@@ -1,3 +1,9 @@
+---
+title: Troubleshooting
+order: 6
+since: 1.0.0
+---
+
 # Troubleshooting
 
 **The shortcut does nothing.** Open Control from your launcher, go to **Settings → Shortcuts** and check the key
@@ -16,6 +22,17 @@ runs); **Copy details** copies it for a bug report.
 
 **Opening takes a moment.** The first open after login starts Control from scratch. **Settings → Keep ready** makes
 every later open nearly instant, for about 40 MB of memory.
+
+**Control isn't in Arcade Tools, or its submenu only says Open.** Tools lists an app once the app has written its
+Link manifest, which Control does when it is installed and every time it opens. Open Control once from your launcher,
+then reopen Tools' Apps page. While Control isn't running, its tray submenu shows **Open Arcade Control** only; the
+other items appear while it is open.
+
+**Arcade Tools says it can't change Control's shortcut.** Update Control to 1.1 or later (earlier versions didn't
+tell Tools they accept shortcut changes), or change the key in Control's **Settings → Shortcuts**.
+
+**Restart doesn't come back at once.** Restart waits for a running install, update or removal to finish first; the
+job keeps its log in **Activity**.
 
 **Reset everything.** `arcade-control --uninstall --remove-data` removes Control and moves its settings, caches and
 activity to the Trash.

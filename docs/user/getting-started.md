@@ -1,3 +1,9 @@
+---
+title: Getting started
+order: 2
+since: 1.0.0
+---
+
 # Getting started
 
 ## Install

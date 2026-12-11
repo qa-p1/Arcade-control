@@ -206,6 +206,10 @@ pub struct ControlUi {
     pub close: bool,
     /// Quit the process after the window closes (Link quit, tray).
     pub quit: bool,
+    /// Restart asked (tray, Link, `--restart`): close, let running jobs finish, then start a successor.
+    pub restart: bool,
+    /// The window was open when Restart was asked, so the successor opens it again.
+    pub restart_show: bool,
     pub apps: apps::AppsView,
     pub procs: procs::ProcsView,
     pub pages: pages::PagesView,
@@ -248,6 +252,8 @@ impl ControlUi {
             toasts: Vec::new(),
             close: false,
             quit: false,
+            restart: false,
+            restart_show: false,
             apps: apps::AppsView::default(),
             procs: procs::ProcsView::new(),
             pages: pages::PagesView::default(),
@@ -270,6 +276,12 @@ impl ControlUi {
         match c {
             UiCmd::Quit => {
                 self.quit = true;
+                self.close = true;
+                false
+            }
+            UiCmd::Restart => {
+                self.restart_show |= self.ctx.is_some() && !self.close;
+                self.restart = true;
                 self.close = true;
                 false
             }
