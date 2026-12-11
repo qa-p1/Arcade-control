@@ -679,6 +679,7 @@ fn startup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     };
     let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
     let sel = c.sel;
+    let follow = c.follow_sel;
     page::scroll(ui, "startup", |ui| {
         page::head(ui, kit, "Startup and services", &sub, |ui| {
             if page::btn(ui, kit, "Reload", Btn::Default, Some("⌃R"), !c.pages.startup.loading(), false).clicked() {
@@ -726,7 +727,7 @@ fn startup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 if out.row.clicked() && act.is_none() {
                     act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
                 }
-                if i == sel {
+                if i == sel && follow {
                     out.row.scroll_to_me(None);
                 }
             }
@@ -848,7 +849,7 @@ fn startup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 if out.row.clicked() && act.is_none() {
                     act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
                 }
-                if i == sel {
+                if i == sel && follow {
                     out.row.scroll_to_me(None);
                 }
             }
@@ -899,6 +900,7 @@ fn storage(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     }
     let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
     let sel = c.sel;
+    let follow = c.follow_sel;
     let query = c.query.clone();
     c.pages.storage_len = c.pages.storage.children(&query).len().min(STORAGE_ROWS);
     let st = &c.pages.storage;
@@ -1075,7 +1077,9 @@ fn storage(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 if i == sel {
                     ui.painter().rect_filled(rect, rad, colour(p.accent_soft));
                     ui.painter().rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, 5.0), Vec2::new(2.0, rect.height() - 10.0)), 1.0, colour(p.accent));
-                    r.scroll_to_me(None);
+                    if follow {
+                        r.scroll_to_me(None);
+                    }
                 } else if r.hovered() {
                     ui.painter().rect_filled(rect, rad, colour(p.hover));
                 }
@@ -1200,6 +1204,7 @@ fn cleanup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     };
     let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
     let sel = c.sel;
+    let follow = c.follow_sel;
     page::scroll(ui, "cleanup", |ui| {
         page::head(ui, kit, "Cleanup", &sub, |ui| {
             let label = if n_ticked == 0 { "Clean ticked".to_string() } else { format!("Clean {} ticked · {}", n_ticked, fsize(ticked_size)) };
@@ -1267,7 +1272,7 @@ fn cleanup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 } else if out.row.clicked() && act.is_none() {
                     act = Some(Box::new(move |c: &mut ControlUi| c.sel = i));
                 }
-                if i == sel {
+                if i == sel && follow {
                     out.row.scroll_to_me(None);
                     // The selected line lists what it found.
                     if !f.items.is_empty() {
@@ -1800,6 +1805,7 @@ fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         }
         let open = c.pages.logs_open;
         let sel = c.sel;
+        let follow = c.follow_sel;
         egui::ScrollArea::vertical().id_salt("logs").auto_shrink([false, false]).show_rows(&mut inner, 30.0, rows.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let off = widgets::local_offset();
@@ -1870,7 +1876,7 @@ fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 } else if cut {
                     r.on_hover_text("Enter shows the whole line");
                 }
-                if i == sel {
+                if i == sel && follow {
                     ui.scroll_to_rect(rect, None);
                 }
             }
@@ -1966,6 +1972,7 @@ fn activity(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let undoable = c.pages.entries.iter().filter(|e| e.undo.is_some() && !e.undone).count();
     let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
     let (now, off) = (crate::now_ms(), widgets::local_offset());
+    let follow = c.follow_sel;
     page::scroll(ui, "activity", |ui| {
         let n = c.pages.entries.len();
         let sub = format!("Everything Control changed, kept for 90 days · {n} {}", if n == 1 { "action" } else { "actions" });
@@ -2048,7 +2055,9 @@ fn activity(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                         act = Some(Box::new(move |c: &mut ControlUi| c.sel = pos));
                     }
                     if selected {
-                        ui.scroll_to_rect(out.row.rect, None);
+                        if follow {
+                            ui.scroll_to_rect(out.row.rect, None);
+                        }
                         egui::Frame::new().inner_margin(egui::Margin { left: 60, right: 16, top: 4, bottom: 14 }).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.spacing_mut().item_spacing.y = 8.0;
@@ -2104,12 +2113,10 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let mut changed = false;
     let mut timer = None;
     let config_dir = c.store.dirs.config.display().to_string();
-    super::page::scroll(ui, "settings", |ui| {
-        ui.set_max_width(arcade_link::design::size::SETTINGS_WIDTH);
-        super::page::head(ui, kit, "Settings", "Changes save as you make them", |_| ());
-        ui.spacing_mut().item_spacing.y = 4.0;
+    super::page::centred(ui, "settings", |ui| {
+        kit.page_head(ui, "Settings", "Changes save as you make them");
         let s = &mut c.store.settings;
-        kit.section_head(ui, "Appearance");
+        kit.section_head(ui, "General");
         kit.list(ui, |ui| {
             kit.row(ui, "Theme", "Follows the system unless you choose one", |ui| {
                 let mut t: &'static str = match s.theme.as_str() {
@@ -2123,6 +2130,13 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                     changed = true;
                 }
             });
+            if kit
+                .switch_row(ui, &mut s.keep_ready, "Keep ready", "Stays in memory after closing so it opens faster. Off by default (uses about 40 MB).")
+                .changed()
+            {
+                changed = true;
+                timer = Some(());
+            }
         });
         kit.section_head(ui, "Shortcuts");
         kit.list(ui, |ui| {
@@ -2151,7 +2165,7 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             }
             kit.row(ui, "How the shortcuts work", &crate::hotkey::describe(&s.shortcuts), |_| ());
         });
-        kit.section_head(ui, "Software");
+        kit.section_head(ui, "Updates");
         kit.list(ui, |ui| {
             if kit
                 .switch_row(
@@ -2184,13 +2198,15 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             let order = s.source_order.clone();
             let n = order.len();
             for (i, src) in order.iter().enumerate() {
-                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
+                // Compact rows, lined up with the kit's rows: the divider spans the
+                // list edge to edge and the number sits where row titles start.
+                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
                 let pal = kit.palette;
-                ui.painter().hline(r.x_range(), r.top() + 0.5, egui::Stroke::new(1.0, colour(pal.line)));
-                widgets::text(ui, egui::pos2(r.left() + 14.0, r.center().y), egui::Align2::LEFT_CENTER, &format!("{}", i + 1), 12.0, 500, colour(pal.faint));
-                widgets::text(ui, egui::pos2(r.left() + 36.0, r.center().y), egui::Align2::LEFT_CENTER, src.label(), 13.0, 500, colour(pal.text));
+                ui.painter().hline(r.x_range().expand(14.0), r.top() + 0.5, egui::Stroke::new(1.0, colour(pal.line)));
+                widgets::text(ui, egui::pos2(r.left(), r.center().y), egui::Align2::LEFT_CENTER, &format!("{}", i + 1), 12.0, 500, colour(pal.faint));
+                widgets::text(ui, egui::pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, src.label(), 13.0, 500, colour(pal.text));
                 let mut cell =
-                    ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(Vec2::new(10.0, 2.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
+                    ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(Vec2::new(0.0, 2.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
                 cell.spacing_mut().item_spacing.x = 4.0;
                 let ui = &mut cell;
                 {
@@ -2238,15 +2254,8 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 changed = true;
             }
         });
-        kit.section_head(ui, "Advanced");
+        kit.section_head(ui, "Connected apps");
         kit.list(ui, |ui| {
-            if kit
-                .switch_row(ui, &mut s.keep_ready, "Keep ready", "Stays in memory after closing so it opens faster. Off by default (uses about 40 MB).")
-                .changed()
-            {
-                changed = true;
-                timer = Some(());
-            }
             if kit
                 .switch_row(ui, &mut s.link_enabled, "Connect with other Arcade apps", "Tools, Box and Find can open Control and read update counts")
                 .changed()

@@ -16,7 +16,7 @@ The Rust crates are those of every platform's build (each build includes only it
 
 ## Rust crates
 
-- ab_glyph 0.2.32 (Apache-2.0) — https://github.com/alexheretic/ab-glyph
+- ab_glyph 0.2.33 (Apache-2.0) — https://github.com/alexheretic/ab-glyph
 - ab_glyph_rasterizer 0.1.10 (Apache-2.0) — https://github.com/alexheretic/ab-glyph
 - accesskit 0.21.1 (MIT OR Apache-2.0) — https://github.com/AccessKit/accesskit
 - accesskit_atspi_common 0.14.2 (MIT OR Apache-2.0) — https://github.com/AccessKit/accesskit
@@ -230,7 +230,7 @@ The Rust crates are those of every platform's build (each build includes only it
 - orbclient 0.3.55 (MIT) — https://gitlab.redox-os.org/redox-os/orbclient
 - ordered-stream 0.2.0 (MIT OR Apache-2.0) — https://github.com/danieldg/ordered-stream
 - os_pipe 1.2.4 (MIT) — https://github.com/oconnor663/os_pipe.rs
-- owned_ttf_parser 0.25.1 (Apache-2.0) — https://github.com/alexheretic/owned-ttf-parser
+- owned_ttf_parser 0.25.3 (Apache-2.0) — https://github.com/alexheretic/owned-ttf-parser
 - parking 2.2.1 (Apache-2.0 OR MIT) — https://github.com/smol-rs/parking
 - parking_lot 0.12.5 (MIT OR Apache-2.0) — https://github.com/Amanieu/parking_lot
 - parking_lot_core 0.9.12 (MIT OR Apache-2.0) — https://github.com/Amanieu/parking_lot
@@ -661,7 +661,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 3. Used by ab_glyph 0.2.32, ab_glyph_rasterizer 0.1.10, android-activity 0.6.1, arboard 3.7.0, fdeflate 0.3.7, half 2.7.1, image 0.25.10, miniz_oxide 0.8.9, miniz_oxide 0.9.1, naga 27.0.3, num-conv 0.2.2, owned_ttf_parser 0.25.1, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, raw-window-handle 0.6.2, simdutf8 0.1.5, tauri-winrt-notification 0.7.3, time 0.3.55, time-core 0.1.9, time-macros 0.2.32, wgpu 27.0.1, wgpu-core 27.0.3, wgpu-core-deps-windows-linux-android 27.0.0, wgpu-hal 27.0.4, wgpu-types 27.0.1, widestring 1.2.1
+### 3. Used by ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, android-activity 0.6.1, arboard 3.7.0, fdeflate 0.3.7, half 2.7.1, image 0.25.10, miniz_oxide 0.8.9, miniz_oxide 0.9.1, naga 27.0.3, num-conv 0.2.2, owned_ttf_parser 0.25.3, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, raw-window-handle 0.6.2, simdutf8 0.1.5, tauri-winrt-notification 0.7.3, time 0.3.55, time-core 0.1.9, time-macros 0.2.32, wgpu 27.0.1, wgpu-core 27.0.3, wgpu-core-deps-windows-linux-android 27.0.0, wgpu-hal 27.0.4, wgpu-types 27.0.1, widestring 1.2.1
 
 ```text
                                  Apache License
