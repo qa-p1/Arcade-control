@@ -95,7 +95,10 @@ impl Page {
     }
 
     pub fn parse(s: &str) -> Option<Page> {
-        Page::ALL.into_iter().find(|p| p.slug() == s)
+        if s.eq_ignore_ascii_case("services") {
+            return Some(Page::Startup);
+        }
+        Page::ALL.into_iter().find(|p| p.slug().eq_ignore_ascii_case(s))
     }
 
     pub fn slug(self) -> &'static str {
@@ -1005,7 +1008,7 @@ impl ControlUi {
             if more > 0 {
                 s.push_str(&format!("+{more} more · "));
             }
-            s.push_str("^L Log · Esc keeps them running");
+            s.push_str(if cfg!(target_os = "macos") { "^L Log · Esc keeps them running" } else { "Ctrl+L Log · Esc keeps them running" });
             ui.label(egui::RichText::new(s).size(11.5).color(colour(p.faint)));
         });
         ui.add_space(4.0);

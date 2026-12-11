@@ -68,17 +68,18 @@ fn socket_path() -> std::io::Result<PathBuf> {
 }
 
 #[cfg(unix)]
-fn socket_name() -> std::io::Result<interprocess::local_socket::Name<'static>> {
+fn socket_name(_pid: u32) -> std::io::Result<interprocess::local_socket::Name<'static>> {
     socket_path()?.to_fs_name::<GenericFilePath>().map(|n| n.into_owned())
 }
 
 #[cfg(windows)]
-fn socket_name() -> std::io::Result<interprocess::local_socket::Name<'static>> {
-    // One pipe per user profile: the folder's hash keeps test profiles apart.
+fn socket_name(pid: u32) -> std::io::Result<interprocess::local_socket::Name<'static>> {
+    // One pipe per user profile and process: avoids Windows Named Pipe
+    // PermissionDenied races during rapid close/reopen handoffs.
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     instance_dir().hash(&mut h);
-    format!("arcade-control-{:016x}", h.finish()).to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
+    format!("arcade-control-{:016x}-{pid}", h.finish()).to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
 }
 
 fn new_token() -> String {
@@ -106,7 +107,7 @@ pub type Handler = Arc<dyn Fn(Vec<String>) -> Result<serde_json::Value, String> 
 pub fn serve(inst: &Instance, handler: Handler) -> std::io::Result<()> {
     #[cfg(unix)]
     let _ = std::fs::remove_file(socket_path()?);
-    let listener = ListenerOptions::new().name(socket_name()?).create_sync()?;
+    let listener = ListenerOptions::new().name(socket_name(std::process::id())?).create_sync()?;
     let token = inst.token.clone();
     std::thread::Builder::new().name("control-handoff".into()).spawn(move || {
         for conn in listener.incoming() {
@@ -145,7 +146,7 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
 
 fn send_once(args: &[String]) -> std::io::Result<Answer> {
     let info: Info = serde_json::from_slice(&std::fs::read(info_path())?).map_err(std::io::Error::other)?;
-    let conn = Stream::connect(socket_name()?)?;
+    let conn = Stream::connect(socket_name(info.pid)?)?;
     let _ = conn.set_recv_timeout(Some(Duration::from_secs(10)));
     let mut line = serde_json::to_string(&Request { token: info.token, args: args.to_vec() }).map_err(std::io::Error::other)?;
     line.push('\n');
@@ -189,7 +190,7 @@ mod tests {
         send(&["--toggle".into(), "apps".into()]).unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), vec!["--toggle".to_string(), "apps".into()]);
         // A wrong token is refused.
-        let conn = Stream::connect(socket_name().unwrap()).unwrap();
+        let conn = Stream::connect(socket_name(std::process::id()).unwrap()).unwrap();
         (&conn).write_all(b"{\"token\":\"x\",\"args\":[]}\n").unwrap();
         let mut reply = String::new();
         BufReader::new(&conn).read_line(&mut reply).unwrap();
