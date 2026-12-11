@@ -1325,6 +1325,26 @@ pub fn uptime_text(secs: u64) -> String {
     }
 }
 
+/// Formats hardware memory (RAM/VRAM) in binary GiB/MiB so 16 GiB RAM shows as
+/// "16 GiB" instead of "17.0 GB".
+pub fn mem_size(bytes: u64) -> String {
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GIB {
+        let g = b / GIB;
+        if (g - g.round()).abs() < 0.05 {
+            format!("{:.0} GiB", g.round())
+        } else {
+            format!("{g:.1} GiB")
+        }
+    } else if b >= MIB {
+        format!("{:.0} MiB", b / MIB)
+    } else {
+        fsize(bytes)
+    }
+}
+
 /// The hardware cards: (caption, title, detail).
 pub fn hw_cards(info: &Value) -> Vec<(String, String, String)> {
     let s = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str().map(str::to_string).or_else(|| (!x.is_null()).then(|| x.to_string()))).unwrap_or_default();
@@ -1349,7 +1369,7 @@ pub fn hw_cards(info: &Value) -> Vec<(String, String, String)> {
             d.push(format!("Driver {drv}"));
         }
         if let Some(m) = n(g, "memoryBytes").filter(|m| *m > 0.0) {
-            d.push(format!("{} video memory", fsize(m as u64)));
+            d.push(format!("{} video memory", mem_size(m as u64)));
         }
         if let Some(c) = g.get("cores").and_then(|c| c.as_str().map(str::to_string).or_else(|| c.as_u64().map(|x| x.to_string()))) {
             d.push(format!("{c}-core GPU"));
@@ -1360,11 +1380,11 @@ pub fn hw_cards(info: &Value) -> Vec<(String, String, String)> {
     let total = n(mem, "totalBytes").unwrap_or(0.0) as u64;
     let used = n(mem, "usedBytes").unwrap_or(0.0) as u64;
     let swap = n(mem, "swapTotalBytes").unwrap_or(0.0) as u64;
-    let mut d = format!("{} in use", fsize(used));
+    let mut d = format!("{} in use", mem_size(used));
     if swap > 0 {
-        d.push_str(&format!(" · {} swap", fsize(swap)));
+        d.push_str(&format!(" · {} swap", mem_size(swap)));
     }
-    out.push(("Memory".into(), fsize(total), d));
+    out.push(("Memory".into(), mem_size(total), d));
     for disp in info["displayInventory"].as_array().into_iter().flatten() {
         let (w, h) = (n(disp, "width").unwrap_or(0.0), n(disp, "height").unwrap_or(0.0));
         let mut t = if w > 0.0 { format!("{w}×{h}") } else { s(disp, "name") };

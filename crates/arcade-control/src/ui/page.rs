@@ -63,7 +63,10 @@ pub fn btn(ui: &mut Ui, kit: &Kit, label: &str, kind: Btn, key: Option<&str>, en
     };
     let fg = if enabled { colour(fg) } else { colour(fg).gamma_multiply(0.55) };
     let tg = ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font_weight(12.5, 500), fg));
-    let kg = key.map(|k| ui.fonts_mut(|f| f.layout_no_wrap(k.to_string(), font_weight(11.0, 500), fg)));
+    let kg = key.map(|k| {
+        let formatted = super::widgets::key_label(k);
+        ui.fonts_mut(|f| f.layout_no_wrap(formatted, font_weight(11.0, 500), fg))
+    });
     let kw = kg.as_ref().map(|g| (g.size().x + 10.0).max(18.0) + 8.0).unwrap_or(0.0);
     let h = if small { 28.0 } else { 32.0 };
     let sense = if enabled { Sense::click() } else { Sense::hover() };

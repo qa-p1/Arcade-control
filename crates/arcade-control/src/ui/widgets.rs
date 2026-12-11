@@ -17,8 +17,35 @@ pub fn tile_colour(name: &str) -> Color32 {
 pub fn letter_tile(ui: &Ui, rect: Rect, name: &str, px: f32) {
     let r = Rect::from_center_size(rect.center(), Vec2::splat(px));
     ui.painter().rect_filled(r, if px > 40.0 { radius::TILE_LG } else { radius::TILE_SM + 1.0 }, tile_colour(name));
-    let letter = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    // Distinguish Arcade apps by their own name ("Arcade Clipboard" -> "C") instead of showing "A" for all of them.
+    let distinctive = name.strip_prefix("Arcade ").filter(|rest| !rest.is_empty()).unwrap_or(name);
+    let letter = distinctive.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
     ui.painter().text(r.center(), Align2::CENTER_CENTER, letter, font_weight(px * 0.42, 600), Color32::WHITE);
+}
+
+/// Formats compact shortcut notation (`^U`, `⌃⇧U`, `↵`, `⌦`) for the host OS.
+pub fn key_label(s: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '^' | '⌃' => out.push_str("Ctrl+"),
+            '⇧' => out.push_str("Shift+"),
+            '⌥' => out.push_str("Alt+"),
+            '↵' => out.push_str("Enter"),
+            '⌦' => out.push_str("Del"),
+            '⌫' => out.push_str("Bksp"),
+            '⇥' => out.push_str("Tab"),
+            other => {
+                out.push(other);
+                let _ = chars.peek();
+            }
+        }
+    }
+    out
 }
 
 pub fn hex(c: u32) -> Color32 {
@@ -122,7 +149,8 @@ pub fn hints(ui: &mut Ui, kit: &Kit, items: &[(&str, &str)]) {
     ui.horizontal(|ui| {
         ui.add_space(12.0);
         for (k, label) in items {
-            kit.key_chip(ui, k);
+            let formatted = key_label(k);
+            kit.key_chip(ui, &formatted);
             ui.label(egui::RichText::new(*label).size(11.5).color(colour(p.muted)));
             ui.add_space(8.0);
         }

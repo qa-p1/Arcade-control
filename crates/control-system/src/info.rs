@@ -134,9 +134,25 @@ pub fn displays(cx: &ScanCx) -> Option<Vec<Value>> {
             )
         }
         "windows" => {
-            let s = "Add-Type -AssemblyName System.Windows.Forms;$o=[System.Windows.Forms.Screen]::AllScreens|ForEach-Object{[pscustomobject]@{Name=$_.DeviceName;Width=$_.Bounds.Width;Height=$_.Bounds.Height;Primary=$_.Primary}};ConvertTo-Json -InputObject @($o) -Compress";
+            let s = concat!(
+                "Add-Type -AssemblyName System.Windows.Forms;",
+                "$vc=@(Get-CimInstance Win32_VideoController|Where-Object{$_.CurrentHorizontalResolution -gt 0});",
+                "$i=0;$o=[System.Windows.Forms.Screen]::AllScreens|ForEach-Object{",
+                "$v=if($i -lt $vc.Count){$vc[$i]}else{$null};$i++;",
+                "$w=if($v){[int]$v.CurrentHorizontalResolution}else{$_.Bounds.Width};",
+                "$h=if($v){[int]$v.CurrentVerticalResolution}else{$_.Bounds.Height};",
+                "$hz=if($v -and $v.CurrentRefreshRate -gt 0){[int]$v.CurrentRefreshRate}else{$null};",
+                "$sc=if($_.Bounds.Width -gt 0 -and $w -gt 0){[Math]::Round($w/$_.Bounds.Width,2)}else{1.0};",
+                "[pscustomobject]@{Name=$_.DeviceName;Width=$w;Height=$h;RefreshHz=$hz;Scale=$sc;Primary=$_.Primary}};",
+                "ConvertTo-Json -InputObject @($o) -Compress"
+            );
             let v: Value = serde_json::from_str(control_sources::windows::ps(cx, "displays", s).ok()?.trim_start_matches('\u{feff}')).ok()?;
-            Some(v.as_array()?.iter().map(|d| json!({"name": d["Name"], "width": d["Width"], "height": d["Height"], "primary": d["Primary"]})).collect())
+            Some(
+                v.as_array()?
+                    .iter()
+                    .map(|d| json!({"name": d["Name"], "width": d["Width"], "height": d["Height"], "refreshHz": d["RefreshHz"], "scale": d["Scale"], "primary": d["Primary"]}))
+                    .collect(),
+            )
         }
         _ => {
             let v: Value = serde_json::from_str(&cx.run_ok("system_profiler", &["SPDisplaysDataType", "-json"]).ok()?).ok()?;

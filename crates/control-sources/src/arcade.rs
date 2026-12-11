@@ -53,7 +53,15 @@ impl Source for Arcade {
             let mut r = Record::new(SourceId::Arcade, &rc.id, catalog.name(&rc.id)).with_version(&rc.version).with_kind(Kind::App);
             r.description = catalog.tagline(&rc.id);
             r.install_path = Some(rc.path.clone());
-            r.size = std::fs::metadata(&rc.path).ok().map(|m| if m.is_dir() { crate::tree_size(&rc.path) } else { m.len() });
+            r.size = std::fs::metadata(&rc.path).ok().map(|m| {
+                if m.is_dir() {
+                    crate::tree_size(&rc.path)
+                } else if let Some(dir) = windows_install_dir(&rc.path) {
+                    crate::tree_size(dir)
+                } else {
+                    m.len()
+                }
+            });
             r.launcher = Some(format!("dev.arcade.{}", capitalise(rc.id.trim_start_matches("arcade."))));
             r.scope = Some("user".into());
             r.extra.insert("channel".into(), rc.channel.clone());
@@ -101,6 +109,22 @@ impl Source for Arcade {
         plan.rescan = vec![SourceId::Arcade];
         Ok(plan)
     }
+}
+
+/// On Windows, Arcade receipts record the `.exe` inside the app's install folder
+/// (e.g. `%LOCALAPPDATA%\Programs\Arcade Clipboard\clipboard.exe`); measuring
+/// that folder gives the real installed size instead of just the launcher stub.
+fn windows_install_dir(path: &std::path::Path) -> Option<&std::path::Path> {
+    let is_exe = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    if !is_exe {
+        return None;
+    }
+    let dir = path.parent()?;
+    let grandparent = dir.parent()?.file_name()?.to_str()?;
+    let dedicated = grandparent.eq_ignore_ascii_case("Programs")
+        || grandparent.eq_ignore_ascii_case("Program Files")
+        || grandparent.eq_ignore_ascii_case("Program Files (x86)");
+    dedicated.then_some(dir)
 }
 
 pub fn capitalise(s: &str) -> String {
