@@ -57,8 +57,29 @@ pub fn describe(s: &Shortcuts) -> String {
     match mode() {
         Mode::Hyprland => format!("{} and {} are bound in Hyprland while you're signed in (nothing is written to your config).", s.apps, s.processes),
         Mode::Native => format!("{} and {} work everywhere.", s.apps, s.processes),
-        Mode::StartMenu => format!("{} and {} are set on Arcade Control's Start menu shortcuts.", s.apps, s.processes),
+        Mode::StartMenu => {
+            if start_menu_shortcuts_exist() {
+                format!("{} and {} are set on Arcade Control's Start menu shortcuts.", s.apps, s.processes)
+            } else {
+                format!("Install Arcade Control to bind {} and {} on its Start menu shortcuts.", s.apps, s.processes)
+            }
+        }
         Mode::Manual => format!("Bind these in your desktop's keyboard settings:\n{}\n{}", command("apps"), command("processes")),
+    }
+}
+
+fn start_menu_shortcuts_exist() -> bool {
+    #[cfg(windows)]
+    {
+        let Some(appdata) = std::env::var_os("APPDATA") else {
+            return false;
+        };
+        let dir = std::path::PathBuf::from(appdata).join("Microsoft").join("Windows").join("Start Menu").join("Programs").join("Arcade Control");
+        dir.join("Arcade Control Apps.lnk").is_file() || dir.join("Arcade Control Processes.lnk").is_file()
+    }
+    #[cfg(not(windows))]
+    {
+        false
     }
 }
 
@@ -68,8 +89,48 @@ pub fn conflict(shortcut: &str) -> Option<String> {
     if matches!(mode(), Mode::Hyprland) {
         return hyprland::desktop_bindings().ok()?.conflict(shortcut);
     }
+    #[cfg(windows)]
+    {
+        if let Some(reason) = windows_conflict(shortcut) {
+            return Some(reason);
+        }
+    }
     let _ = shortcut;
     None
+}
+
+#[cfg(any(windows, test))]
+fn windows_conflict(shortcut: &str) -> Option<String> {
+    let mut parts: Vec<String> = shortcut
+        .split('+')
+        .map(|p| match p.trim().to_ascii_lowercase().as_str() {
+            "control" | "ctrl" | "⌃" => "ctrl".to_string(),
+            "shift" | "⇧" => "shift".to_string(),
+            "alt" | "option" | "⌥" => "alt".to_string(),
+            "win" | "super" | "meta" | "cmd" | "command" => "win".to_string(),
+            "del" | "delete" => "delete".to_string(),
+            "esc" | "escape" => "escape".to_string(),
+            other => other.to_string(),
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let key = parts.pop()?;
+    parts.sort();
+    parts.dedup();
+    let has = |m: &str| parts.iter().any(|p| p == m);
+    if has("win") {
+        return Some("Windows Start menu shortcuts cannot bind the Win key.".into());
+    }
+    match (has("ctrl"), has("alt"), has("shift"), key.as_str()) {
+        (true, true, false, "delete") => Some("Windows security screen (Ctrl+Alt+Delete)".into()),
+        (true, false, true, "escape") => Some("Windows Task Manager (Ctrl+Shift+Esc)".into()),
+        (false, true, false, "tab") => Some("Windows app switcher (Alt+Tab)".into()),
+        (false, true, false, "f4") => Some("Windows close window (Alt+F4)".into()),
+        _ => None,
+    }
 }
 
 /// Hyprland before Lua configs (< 0.55): float, size and centre the window that
@@ -121,13 +182,22 @@ pub fn keeper(s: &Shortcuts) -> Result<(), String> {
 /// made in its folder (`--toggle apps`, `--toggle processes`); Explorer runs
 /// a Start-menu shortcut's hotkey with no process of ours running.
 pub fn set_start_menu(s: &Shortcuts) -> Result<(), String> {
+    for key in [&s.apps, &s.processes] {
+        if let Some(reason) = windows_conflict(key) {
+            return Err(reason);
+        }
+    }
     let lnk = |name: &str, key: &str| {
         format!(
-            "$p=Join-Path ([Environment]::GetFolderPath('Programs')) 'Arcade Control\\{name}.lnk';if(Test-Path $p){{$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.Hotkey='{}';$s.Save()}}",
+            "$p=Join-Path ([Environment]::GetFolderPath('Programs')) 'Arcade Control\\{name}.lnk';if(Test-Path $p){{$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.Hotkey='{}';$s.Save();$updated++}}",
             key.replace('\'', "")
         )
     };
-    let script = format!("{};{}", lnk("Arcade Control Apps", &s.apps), lnk("Arcade Control Processes", &s.processes));
+    let script = format!(
+        "$updated=0;{};{};if($updated -eq 0){{[Console]::Error.WriteLine('Arcade Control Start menu shortcuts are not installed.');exit 2}}",
+        lnk("Arcade Control Apps", &s.apps),
+        lnk("Arcade Control Processes", &s.processes)
+    );
     let o = arcade_link::process::command("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).output().map_err(|e| e.to_string())?;
     if o.status.success() {
         Ok(())

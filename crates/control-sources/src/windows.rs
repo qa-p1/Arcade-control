@@ -66,10 +66,28 @@ fn control_elevate_split(line: &str) -> Vec<String> {
     } else if let Some(i) = line.to_ascii_lowercase().find(".exe") {
         (line[..i + 4].to_string(), line[i + 4..].trim().to_string())
     } else {
-        (line.to_string(), String::new())
+        match line.split_once(char::is_whitespace) {
+            Some((a, b)) => (a.to_string(), b.trim().to_string()),
+            None => (line.to_string(), String::new()),
+        }
     };
     let mut out = vec![prog];
-    out.extend(rest.split_whitespace().map(|s| s.trim_matches('"').to_string()));
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in rest.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
     out
 }
 
@@ -511,6 +529,11 @@ mod tests {
         let steam = Registry.plan_remove(&c, &recs[2..3], RemoveOpts::default()).unwrap();
         assert!(matches!(steam.ops()[0], Op::RunUninstallEntry { quiet: false, .. }));
         assert!(!steam.review.warnings.is_empty(), "Steam's uninstaller has its own window");
+        assert_eq!(
+            control_elevate_split(r#"rundll32.exe "C:\Program Files\My App\uninst.dll",Uninstall"#),
+            vec!["rundll32.exe", r"C:\Program Files\My App\uninst.dll,Uninstall"]
+        );
+        assert_eq!(control_elevate_split(r#"msiexec.exe /I "C:\Program Files\App\setup.msi""#), vec!["msiexec.exe", "/I", r"C:\Program Files\App\setup.msi"]);
     }
 
     #[test]
