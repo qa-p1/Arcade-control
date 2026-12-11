@@ -20,6 +20,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   packages, Processes and storage, Connected apps, About. "Advanced" is gone; its two switches moved to General and
   Connected apps. Source order rows line up with the rows above them.
 
+### Dependencies
+
+- `owned_ttf_parser` 0.25.1 was yanked from crates.io; the lockfile moves to 0.25.3, with `ab_glyph` 0.2.33, which
+  builds against it.
+
 ## [1.0.2] - 2026-12-11
 
 ### Fixed
