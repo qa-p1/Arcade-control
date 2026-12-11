@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-12
+
 ### Fixed
 
 - **Lists no longer jump back to the top while you scroll.** Every page asked for the selected row to be in view on
