@@ -16,7 +16,9 @@ try {
     New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
     '{"schema":1,"theme":"light","keepReady":true,"protectedAdd":["my-tool"]}' | Set-Content -Encoding utf8 $settings
     $second = Install $New
-    $expected = ((& $second.path --version) -split ' ')[-1]
+    $versionOut = (& $second.path --version | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "--version exited $LASTEXITCODE" }
+    $expected = ($versionOut -split '\s+')[-1]
     if ($second.version -ne $expected) { throw "receipt says $($second.version), the program $expected" }
     if ($second.path -ne $first.path) { throw "moved from $($first.path) to $($second.path)" }
     $kept = Get-Content $settings -Raw | ConvertFrom-Json

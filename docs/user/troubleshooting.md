@@ -19,3 +19,6 @@ every later open nearly instant, for about 40 MB of memory.
 
 **Reset everything.** `arcade-control --uninstall --remove-data` removes Control and moves its settings, caches and
 activity to the Trash.
+
+**Command-line output in Windows PowerShell.** Control is a Windows GUI application, so PowerShell does not wait for
+commands like `arcade-control --version` or `--status` unless you pipe them (for example, `arcade-control --version | Out-String`).

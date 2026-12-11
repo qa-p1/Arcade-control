@@ -27,8 +27,9 @@ try {
     }
     schtasks /Query /TN 'Arcade Control updates' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Install did not create the daily update task' }
-    & $receipt.path --version
-    if ($LASTEXITCODE -ne 0) { throw '--version failed' }
+    $versionOut = (& $receipt.path --version | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $versionOut) { throw "--version failed (exit $LASTEXITCODE, output '$versionOut')" }
+    Write-Output $versionOut
     $process = Start-Process $receipt.integration.uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Inno uninstall exited $($process.ExitCode)" }
     if (Test-Path $receipt.path) { throw 'Uninstall kept the installed executable' }
