@@ -99,7 +99,6 @@ pub fn conflict(shortcut: &str) -> Option<String> {
     None
 }
 
-#[cfg(any(windows, test))]
 fn windows_conflict(shortcut: &str) -> Option<String> {
     let mut parts: Vec<String> = shortcut
         .split('+')
