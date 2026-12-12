@@ -7,6 +7,7 @@ pub mod aliases;
 pub mod cache;
 pub mod files;
 pub mod frecency;
+pub mod icons;
 pub mod jobs;
 pub mod merge;
 pub mod model;
