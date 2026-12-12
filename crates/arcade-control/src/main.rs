@@ -214,6 +214,13 @@ impl Waker {
 /// How long `--serve` waits for a peer's first command before exiting.
 const SERVE_IDLE: Duration = Duration::from_secs(20);
 
+/// How long Control stays warm after its window closes, so a burst of use doesn't pay a cold start each time
+/// (PLAN-10x PERF-3). The background budget (PERF-1) is unchanged: it exits once this passes with no job running.
+/// Keep ready keeps it always. `ARCADE_CONTROL_WARM_SECS` shortens it for tests.
+fn warm_grace() -> Duration {
+    std::env::var("ARCADE_CONTROL_WARM_SECS").ok().and_then(|v| v.trim().parse::<u64>().ok()).map_or(Duration::from_secs(60), Duration::from_secs)
+}
+
 fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     runtime::install_crash_reports(NAME, VERSION, runtime::crash_dir(ID));
     // A restarted successor (RT-2) waits for the old instance to let go of the lock first.
@@ -354,6 +361,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+        let shown = !skip_window;
         skip_window = false;
         let mut b = slot.borrow_mut();
         let Some(u) = b.as_mut() else { return ExitCode::SUCCESS };
@@ -371,6 +379,11 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         runtime::trim();
         if keep_ready {
             runtime::page_out_hidden();
+        }
+        // On demand: stay warm for a short grace after a window closes, then exit. A peer's --serve start keeps
+        // its own 20 s wait until it opens a window.
+        if shown && !keep_ready && !u.quit {
+            idle_until = Some(Instant::now() + warm_grace());
         }
         // Headless: jobs keep running (decision 14); a hand-off reopens the window.
         let reopen = loop {

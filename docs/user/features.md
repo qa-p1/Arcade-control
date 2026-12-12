@@ -90,6 +90,6 @@ service switches, files restored from the Trash) and **Roll back** for snapshots
 Theme, both shortcuts, the daily update check, snapshots before updates, source order, the protected list, process
 history, whether Storage crosses into other drives, **Keep ready**, and **Connect with other Arcade apps**.
 
-**Keep ready** (off by default) keeps Control's process waiting after you close the window, so the next shortcut
-opens it in well under a tenth of a second instead of starting from scratch. It costs about 40 MB of memory while it
-waits.
+After you close the window, Control stays ready for a minute, so opening it again right away is nearly instant; then
+it exits and uses no memory. **Keep ready** (off by default) keeps it waiting all the time, so every shortcut opens it
+in well under a tenth of a second instead of starting from scratch. It costs about 40 MB of memory while it waits.

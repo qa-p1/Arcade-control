@@ -20,7 +20,8 @@ system to run only the package manager or a short script made of allowed command
 **"Couldn't…" messages** say what failed and what to try. The job's full log is in **Activity** (`Ctrl+L` while it
 runs); **Copy details** copies it for a bug report.
 
-**Opening takes a moment.** The first open after login starts Control from scratch. **Settings → Keep ready** makes
+**Opening takes a moment.** The first open after login, or more than a minute after you last closed it, starts
+Control from scratch. **Settings → Keep ready** makes
 every later open nearly instant, for about 40 MB of memory.
 
 **Control isn't in Arcade Tools, or its submenu only says Open.** Tools lists an app once the app has written its

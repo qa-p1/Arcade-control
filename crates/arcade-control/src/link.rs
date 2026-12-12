@@ -14,7 +14,11 @@ use crate::cli::Popup;
 /// Window work the Link server hands to the UI thread.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiCmd {
-    Show { page: Option<String>, query: Option<String>, path: Option<std::path::PathBuf> },
+    Show {
+        page: Option<String>,
+        query: Option<String>,
+        path: Option<std::path::PathBuf>,
+    },
     Toggle(Popup),
     Uninstall(String),
     Quit,
@@ -29,7 +33,8 @@ pub const MENU_STORAGE: &str = "storage";
 
 pub fn menu_items() -> Vec<arcade_link::manifest::MenuItem> {
     use arcade_link::manifest::{MenuItem, MenuKind};
-    let item = |id: &str, title: &str| MenuItem { id: id.into(), title: title.into(), kind: MenuKind::Action, checked: None, enabled: true, effects: Vec::new() };
+    let item =
+        |id: &str, title: &str| MenuItem { id: id.into(), title: title.into(), kind: MenuKind::Action, checked: None, enabled: true, effects: Vec::new() };
     vec![item(MENU_PROCESSES, "Running apps"), item(MENU_UPDATES, "Updates"), item(MENU_STORAGE, "Storage")]
 }
 

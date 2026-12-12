@@ -219,6 +219,8 @@ pub struct ControlUi {
     pub opened_at: Option<Instant>,
     /// First frame painted after a show (for the R1 measurement).
     pub first_paint: Option<Duration>,
+    /// The entrance running now (motion spec v2): the window opening, or Ctrl+Enter growing or shrinking it.
+    pub motion: Option<crate::motion::Motion>,
     /// Link W0: one trim once the window has settled after each open.
     pub trimmed: bool,
     /// Hyprland without Lua: placed by runtime dispatch once the window has mapped.
@@ -262,6 +264,7 @@ impl ControlUi {
             resized_to: None,
             opened_at: None,
             first_paint: None,
+            motion: None,
             trimmed: false,
             placed: false,
             back_to_details: false,
@@ -367,6 +370,9 @@ impl ControlUi {
     pub fn review_remove(&mut self, apps: Vec<App>) {
         if apps.is_empty() {
             return;
+        }
+        for a in &apps {
+            self.store.used(&a.key);
         }
         let title = if apps.len() == 1 { format!("Uninstall {}?", apps[0].name) } else { format!("Uninstall {} apps?", apps.len()) };
         let tag = format!("remove-{}", crate::now_ms());
@@ -794,6 +800,10 @@ impl ControlUi {
         for c in self.pump() {
             self.command(c);
         }
+        if self.resized_to != Some(self.shape) {
+            let kind = if self.resized_to.is_none() { crate::motion::Kind::Open } else { crate::motion::Kind::Grow };
+            self.motion = crate::motion::Motion::start(kind);
+        }
         self.apply_shape(ctx);
         match self.pane {
             Pane::Details => self.back_to_details = true,
@@ -805,7 +815,8 @@ impl ControlUi {
         let visible_procs = self.page == Page::Processes;
         self.procs.set_rate(if visible_procs { Duration::from_secs(1) } else { Duration::from_secs(5) });
         if self.page == Page::Installed || self.page == Page::Discover {
-            self.apps.refresh(&mut self.store, &self.query, self.show_all, self.page == Page::Discover);
+            let learn = self.shape == Shape::Popup(Popup::Apps);
+            self.apps.refresh(&mut self.store, &self.query, self.show_all, self.page == Page::Discover, learn);
             if self.sel >= self.apps.items.len() {
                 self.sel = self.apps.items.len().saturating_sub(1);
             }
@@ -830,9 +841,16 @@ impl ControlUi {
             Shape::Popup(_) => self.popup(ctx, &kit),
             Shape::Full => self.full(ctx, &kit),
         }
+        // Over the drawn frame, never before it: the first frame and input don't wait for motion.
+        if let Some(m) = self.motion {
+            if !m.paint(ctx, crate::motion::background(ctx)) {
+                self.motion = None;
+            }
+        }
         self.toasts.retain(|t| t.show(ctx, &kit));
         if let (Some(at), None) = (self.opened_at, self.first_paint) {
             self.first_paint = Some(at.elapsed());
+            crate::motion::probe();
         }
         if !self.placed && self.first_paint.is_some() {
             self.placed = true;

@@ -47,7 +47,7 @@ global-hotkey = "0.8"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Time"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

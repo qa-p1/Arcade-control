@@ -42,6 +42,10 @@ impl Dirs {
     pub fn logs(&self) -> PathBuf {
         self.cache.join("logs")
     }
+    /// What you open and manage most (local only; Settings clears it).
+    pub fn frecency(&self) -> PathBuf {
+        self.data.join("frecency.json")
+    }
     pub fn backups(&self) -> PathBuf {
         self.data.join("backups")
     }

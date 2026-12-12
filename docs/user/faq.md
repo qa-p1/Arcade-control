@@ -6,8 +6,8 @@ since: 1.0.0
 
 # FAQ
 
-**Does Control run in the background?** No. It starts on its shortcut and exits when you close the window, unless a
-job is still running or you turned on Keep ready. The daily update check is a system timer that runs for a moment
+**Does Control run in the background?** No. It starts on its shortcut and exits a minute after you close the window
+(so reopening it right away is instant), unless a job is still running or you turned on Keep ready. The daily update check is a system timer that runs for a moment
 and exits.
 
 **Does it send anything anywhere?** No telemetry. It contacts only the package sources and registries it searches

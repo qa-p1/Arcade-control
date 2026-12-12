@@ -43,6 +43,8 @@ pub struct Store {
     pub details: BTreeMap<String, Result<Details, String>>,
     /// Bumped on every merge, so views know to rebuild.
     pub gen: u64,
+    /// What you open and manage most: it orders the apps popup when nothing is typed.
+    pub frecency: control_core::frecency::Frecency,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -61,6 +63,7 @@ impl Store {
         }
         protected.packages.retain(|p| !settings.protected_remove.contains(&p.0));
         let (tx, rx) = channel();
+        let frecency = files::load(&dirs.frecency()).into_inner();
         let mut s = Store {
             cx: Arc::new(cx),
             dirs,
@@ -74,6 +77,7 @@ impl Store {
             errors: BTreeMap::new(),
             details: BTreeMap::new(),
             gen: 0,
+            frecency,
             tx,
             rx,
             wake,
@@ -102,6 +106,29 @@ impl Store {
         let _ = rank;
         self.apps = apps;
         self.gen += 1;
+    }
+
+    /// One use of an app (details, open, uninstall or update review). Saved off the UI thread; the list reorders
+    /// on its next rebuild, never under the selection.
+    pub fn used(&mut self, key: &str) {
+        self.frecency.record(key, crate::now_ms());
+        self.save_frecency();
+    }
+
+    pub fn clear_frecency(&mut self) {
+        self.frecency.clear();
+        self.save_frecency();
+        self.gen += 1;
+    }
+
+    fn save_frecency(&self) {
+        let (path, f) = (self.dirs.frecency(), self.frecency.clone());
+        // One writer at a time: saves share the temporary file name.
+        static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _ = std::thread::Builder::new().name("control-frecency".into()).spawn(move || {
+            let _g = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = files::save(&path, &f);
+        });
     }
 
     pub fn sender(&self) -> (Sender<Msg>, Arc<dyn Fn() + Send + Sync>) {
