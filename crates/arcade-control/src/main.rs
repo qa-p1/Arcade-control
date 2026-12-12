@@ -156,7 +156,7 @@ fn main() -> ExitCode {
             if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
                 return code(c);
             }
-            let s: control_core::settings::Settings = control_core::files::load(&arcade_control::dirs().settings()).into_inner();
+            let s = arcade_control::settings();
             match hotkey::keeper(&s.shortcuts) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {

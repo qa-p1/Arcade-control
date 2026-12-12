@@ -77,7 +77,7 @@ pub fn manifest() -> Manifest {
     // serves Link and opens the window it asks for (the keeper has no endpoint).
     m.launch.background = vec!["--serve".into()];
     // The user's current keys (Tools shows and edits them); ids match docs/user/shortcuts.json.
-    let settings: control_core::settings::Settings = control_core::files::load(&crate::dirs().settings()).into_inner();
+    let settings = crate::settings();
     let norm = |k: &str| arcade_link::accelerator::normalize(k).unwrap_or_else(|_| k.trim().into());
     for (id, key) in [("apps", &settings.shortcuts.apps), ("processes", &settings.shortcuts.processes)] {
         if !key.trim().is_empty() {
@@ -175,7 +175,7 @@ pub fn set_shortcut(id: &str, accelerator: &str) -> Result<arcade_link::app::Sho
             .map_err(|e| LinkError::new(arcade_link::error::ErrorCode::UnsupportedInput, format!("{accelerator}: {e}")))?
     };
     let path = crate::dirs().settings();
-    let mut settings: control_core::settings::Settings = control_core::files::load(&path).into_inner();
+    let mut settings = crate::settings();
     match id {
         "apps" => settings.shortcuts.apps = key,
         "processes" => settings.shortcuts.processes = key,

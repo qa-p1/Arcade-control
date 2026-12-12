@@ -22,6 +22,11 @@ pub fn dirs() -> control_core::files::Dirs {
     control_core::files::Dirs { config: d.config, cache: d.cache, data: d.data }
 }
 
+/// Settings for this run (`control_core::files::settings_for`: macOS pins its shortcut family on first start).
+pub fn settings() -> control_core::settings::Settings {
+    control_core::files::settings_for(&dirs(), control_core::settings::current_os())
+}
+
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }

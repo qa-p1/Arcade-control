@@ -13,13 +13,20 @@ pub struct Shortcuts {
 }
 
 impl Shortcuts {
-    /// Decision 32.
+    /// Decision 32. On macOS, new installs from 1.1.0 use the suite's Option+Command family (PLAN-10x move 8):
+    /// Option+Command+U for apps, and Shift+Option+Command+U for processes, mirroring Linux's Shift+Super+U and
+    /// leaving Finder's Option+Command+P (Show Path Bar) alone. Super is Command on macOS (Link's accelerators).
     pub fn defaults(os: &str) -> Shortcuts {
         match os {
             "windows" => Shortcuts { apps: "Ctrl+Alt+U".into(), processes: "Ctrl+Alt+P".into() },
-            "macos" => Shortcuts { apps: "Ctrl+Alt+U".into(), processes: "Ctrl+Alt+P".into() },
+            "macos" => Shortcuts { apps: "Alt+Super+U".into(), processes: "Alt+Shift+Super+U".into() },
             _ => Shortcuts { apps: "Super+U".into(), processes: "Shift+Super+U".into() },
         }
+    }
+
+    /// macOS defaults before 1.1.0: a Mac that ran Control before keeps them.
+    pub fn legacy_macos() -> Shortcuts {
+        Shortcuts { apps: "Ctrl+Alt+U".into(), processes: "Ctrl+Alt+P".into() }
     }
 }
 
@@ -159,6 +166,10 @@ mod tests {
     fn defaults_per_os() {
         assert_eq!(Shortcuts::defaults("linux").apps, "Super+U");
         assert_eq!(Shortcuts::defaults("windows").processes, "Ctrl+Alt+P");
+        // macOS: the Option+Command family for new installs; earlier installs keep Ctrl+Alt.
+        assert_eq!(Shortcuts::defaults("macos").apps, "Alt+Super+U");
+        assert_eq!(Shortcuts::defaults("macos").processes, "Alt+Shift+Super+U");
+        assert_eq!(Shortcuts::legacy_macos().apps, "Ctrl+Alt+U");
         let s = Settings::default();
         assert!(s.update_check && !s.history && !s.keep_ready);
         assert!(s.source_rank(SourceId::Arcade) < usize::MAX);

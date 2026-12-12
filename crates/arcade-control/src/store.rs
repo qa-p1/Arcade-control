@@ -56,7 +56,7 @@ pub fn sources(os: &str) -> Vec<Arc<dyn Source>> {
 
 impl Store {
     pub fn new(cx: ScanCx, dirs: Dirs, wake: Arc<dyn Fn() + Send + Sync>) -> Store {
-        let settings: Settings = files::load(&dirs.settings()).into_inner();
+        let settings: Settings = files::settings_for(&dirs, cx.os);
         let mut protected = Protected::defaults(cx.os);
         for p in &settings.protected_add {
             protected.add_package(p);

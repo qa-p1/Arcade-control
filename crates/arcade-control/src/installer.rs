@@ -192,7 +192,7 @@ fn after_install(r: &Receipt) {
     if let Err(e) = arcade_link::manifest::write_document(&arcade_link::Locations::discover(), &doc) {
         eprintln!("arcade-control: Couldn't write the Arcade Link manifest: {e}");
     }
-    let s: control_core::settings::Settings = control_core::files::load(&crate::dirs().settings()).into_inner();
+    let s = crate::settings();
     if let Err(e) = crate::timer::install(&crate::timer::Paths::system(), &s) {
         eprintln!("arcade-control: {e}");
     }

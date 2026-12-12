@@ -13,7 +13,7 @@ fn pid_file() -> PathBuf {
 }
 
 fn history_on() -> bool {
-    let s: control_core::settings::Settings = control_core::files::load(&crate::dirs().settings()).into_inner();
+    let s = crate::settings();
     s.history
 }
 
