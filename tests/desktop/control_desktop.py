@@ -10,7 +10,8 @@ keeper running as it does after login:
   * the popup rule: it stays open when the pointer leaves it and when another window takes the focus (UI-1);
   * the Escape ladder (UI-2), every step read back from --status: review → details → list → clear search → close,
     and full app → popup → close; Ctrl+Enter grows and shrinks the same window keeping the search;
-  * on demand: once the window is closed and no job runs, the process exits (SPEC §9).
+  * on demand: once the window is closed and no job runs, the process stays warm for a short grace and then exits
+    (SPEC §9; the grace is 60 s, shortened here with ARCADE_CONTROL_WARM_SECS).
 Exit 0 when every check passes, 1 otherwise. It runs in CI through Link's desktop-e2e workflow.
 """
 import json
@@ -27,6 +28,7 @@ sys.path.insert(0, ".arcade-link/tools/desktop")
 from arcade_desktop import Desktop  # noqa: E402
 
 CLASS = "dev.arcade.Control"
+WARM = 3  # seconds Control stays warm after its window closes (60 by default)
 d = Desktop()
 home = Path(tempfile.mkdtemp(prefix="control-desktop-"))
 subprocess.run([sys.executable, "scripts/demo-home.py", str(home)], check=True)
@@ -34,7 +36,8 @@ app = str(home / "Arcade-Control.AppImage")
 shutil.copy2(sys.argv[1], app)
 os.chmod(app, 0o755)
 env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"), "XDG_CACHE_HOME": str(home / "cache"),
-       "XDG_DATA_HOME": str(home / "data"), "ARCADE_CONTROL_NO_SCAN": "1", "ARCADE_NO_INSTALL_PROMPT": "1"}
+       "XDG_DATA_HOME": str(home / "data"), "ARCADE_CONTROL_NO_SCAN": "1", "ARCADE_NO_INSTALL_PROMPT": "1",
+       "ARCADE_CONTROL_WARM_SECS": str(WARM)}
 log = open(d.artifact("control.log"), "wb")
 results = []
 
@@ -92,7 +95,17 @@ def type_text(text):
     time.sleep(0.5)
 
 
-def closed_and_exited(timeout=8):
+def closed_but_warm(timeout=WARM - 1):
+    """The window is gone and the process still answers: the next show skips the cold start."""
+    try:
+        d.wait(lambda: window() is None, timeout, "the window to close")
+    except Exception:
+        return False
+    s = status()
+    return s.get("running") is True and (s.get("ui") or {}).get("visible") is False
+
+
+def closed_and_exited(timeout=WARM + 8):
     try:
         d.wait(lambda: window() is None and status().get("running") is False, timeout, "Control to exit")
         return True
@@ -167,8 +180,9 @@ try:
     check("Ctrl+Enter shrinks back to the apps popup", ui().get("shape") == "apps", ui())
     key("", "Escape")
     check("Escape: clears the search", ui().get("query") == "" and ui().get("visible") is True, ui())
-    key("", "Escape")
-    check("Escape on the empty popup closes it and Control exits", closed_and_exited())
+    key("", "Escape", 0.1)
+    check("Escape on the empty popup closes it and Control stays warm", closed_but_warm())
+    check("after the warm grace Control exits", closed_and_exited())
 
     # --- the shortcut again closes it (UI-1) ----------------------------------------------------------------------
     start("--toggle", "apps")

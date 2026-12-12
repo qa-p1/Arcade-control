@@ -19,6 +19,9 @@ USAGE
   arcade-control --arcade-invoke        Serve one Link action on stdin (headless)
   arcade-control --install [--silent] [--no-launch] [--channel stable|nightly] [--keep-download]
   arcade-control --uninstall [--remove-data] | --repair | --integration-status
+  arcade-control --settings             Open Settings
+  arcade-control --background           Same as --keeper (what login items run)
+  arcade-control --restart              Restart the running instance (it finishes running jobs first)
   arcade-control --quit
   arcade-control --help";
 
@@ -60,6 +63,7 @@ pub enum Cmd {
     Repair,
     IntegrationStatus,
     Quit,
+    Restart,
     Help,
 }
 
@@ -106,6 +110,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         ["--repair"] => Cmd::Repair,
         ["--integration-status"] => Cmd::IntegrationStatus,
         ["--quit"] => Cmd::Quit,
+        ["--restart"] => Cmd::Restart,
         ["--background"] => Cmd::Keeper,
         ["--settings"] => Cmd::Show { page: Some("settings".into()), query: None, path: None },
         ["--help" | "-h"] => Cmd::Help,
@@ -156,6 +161,9 @@ mod tests {
         assert!(p("--install --channel").is_err());
         assert!(p("--install --bogus").is_err());
         assert_eq!(p("--serve").unwrap(), Cmd::Serve);
+        assert_eq!(p("--restart").unwrap(), Cmd::Restart);
+        assert_eq!(p("--settings").unwrap(), Cmd::Show { page: Some("settings".into()), query: None, path: None });
+        assert_eq!(p("--background").unwrap(), Cmd::Keeper);
         assert!(p("--bogus").is_err());
         assert!(p("--toggle nope").is_err());
     }

@@ -5,6 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
+### Added
+
+- **Control learns what you manage.** With nothing typed, the apps you open, update or remove most come first, and
+  they break ties when you search. Kept on this computer only and cleared from Settings.
+- **Motion spec v2.** The window enters in 160 ms from scale 0.97 and grows into the full app smoothly; keyboard
+  changes stay instant and reduced motion (or Hyprland's own animations) turns it off.
+
+### Changed
+
+- **Reopening is instant for a minute.** After you close the window Control stays ready for 60 seconds, then exits
+  and uses no memory. Keep ready still keeps it waiting all the time.
+- **Tools' tray menu for Control matches the other apps** (with Arcade Tools 1.3.0): Settings and Running apps,
+  Updates and Storage work even when Control isn't running.
+
 ## [1.0.3] - 2026-12-12
 
 ### Fixed

@@ -2131,13 +2131,30 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 }
             });
             if kit
-                .switch_row(ui, &mut s.keep_ready, "Keep ready", "Stays in memory after closing so it opens faster. Off by default (uses about 40 MB).")
+                .switch_row(
+                    ui,
+                    &mut s.keep_ready,
+                    "Keep ready",
+                    "Control stays ready for a minute after you close it. This keeps it ready all the time (about 40 MB).",
+                )
                 .changed()
             {
                 changed = true;
                 timer = Some(());
             }
         });
+        let mut forget = false;
+        let learned = !c.store.frecency.is_empty();
+        kit.list(ui, |ui| {
+            kit.row(ui, "Apps you use most come first", "In the apps popup, before you type. Kept on this computer only.", |ui| {
+                forget = kit.button_state(ui, "Clear", ButtonKind::Ghost, learned, false, true).on_hover_text("Forget which apps you use most").clicked();
+            });
+        });
+        if forget {
+            c.store.clear_frecency();
+            c.toast("Cleared. The apps popup is in A to Z order again.", Tone::Neutral);
+        }
+        let s = &mut c.store.settings;
         kit.section_head(ui, "Shortcuts");
         kit.list(ui, |ui| {
             let os = control_core::settings::current_os();

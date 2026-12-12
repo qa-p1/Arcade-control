@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Measures the SPEC §8 budgets on the demo profile under the current display:
-cold and warm show latency, window PSS per surface, hidden Keep ready PSS.
+cold and warm show latency (Keep ready, and the 60 s warm grace after a close), window PSS per surface, hidden
+Keep ready and warm-grace PSS.
 Usage: budgets.py <arcade-control binary>. Linux (X11) with xdotool."""
 import atexit, json, os, signal, statistics, subprocess, sys, tempfile, time
 
@@ -94,8 +95,8 @@ def cold(popup, n=8):
     return out
 
 
-def warm(n=8):
-    env = profile(keep_ready=True)
+def warm(n=8, keep_ready=True):
+    env = profile(keep_ready=keep_ready)
     STAGE[0] = "warm: first window"
     p = start(["--toggle", "apps"], env)
     wait(lambda: visible(p))
@@ -148,6 +149,10 @@ r = {
 w, h = warm()
 r["warm (Keep ready)"] = fmt(w)
 r["hidden Keep ready PSS"] = f"{statistics.median(h):.1f} MB"
+# Without Keep ready: each show lands inside the warm grace of the close before it.
+w, h = warm(keep_ready=False)
+r["warm (within the grace after a close)"] = fmt(w)
+r["hidden during the warm grace PSS"] = f"{statistics.median(h):.1f} MB"
 r["PSS apps popup"] = f"{window_pss(['--toggle', 'apps']):.1f} MB"
 r["PSS processes popup"] = f"{window_pss(['--toggle', 'processes']):.1f} MB"
 r["PSS full app + Storage"] = f"{window_pss(['--show', 'storage']):.1f} MB"

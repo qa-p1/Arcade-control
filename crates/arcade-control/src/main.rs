@@ -104,6 +104,7 @@ fn main() -> ExitCode {
                     | "--repair"
                     | "--integration-status"
                     | "--quit"
+                    | "--restart"
             )
         }) {
             attach_parent_console_if_needed();
@@ -165,7 +166,7 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Install { .. } | Cmd::Uninstall { .. } | Cmd::Repair | Cmd::IntegrationStatus => code(installer::command(&cmd)),
-        Cmd::Quit => {
+        Cmd::Quit | Cmd::Restart => {
             if handoff::running() {
                 code(i32::from(handoff::send(&args).is_err()))
             } else {
@@ -213,8 +214,17 @@ impl Waker {
 /// How long `--serve` waits for a peer's first command before exiting.
 const SERVE_IDLE: Duration = Duration::from_secs(20);
 
+/// How long Control stays warm after its window closes, so a burst of use doesn't pay a cold start each time
+/// (PLAN-10x PERF-3). The background budget (PERF-1) is unchanged: it exits once this passes with no job running.
+/// Keep ready keeps it always. `ARCADE_CONTROL_WARM_SECS` shortens it for tests.
+fn warm_grace() -> Duration {
+    std::env::var("ARCADE_CONTROL_WARM_SECS").ok().and_then(|v| v.trim().parse::<u64>().ok()).map_or(Duration::from_secs(60), Duration::from_secs)
+}
+
 fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     runtime::install_crash_reports(NAME, VERSION, runtime::crash_dir(ID));
+    // A restarted successor (RT-2) waits for the old instance to let go of the lock first.
+    runtime::wait_for_predecessor(Duration::from_secs(15));
     let instance = match handoff::acquire() {
         Ok(Some(l)) => l,
         _ if cmd == Cmd::Serve => return ExitCode::SUCCESS, // already running and serving
@@ -351,6 +361,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+        let shown = !skip_window;
         skip_window = false;
         let mut b = slot.borrow_mut();
         let Some(u) = b.as_mut() else { return ExitCode::SUCCESS };
@@ -369,6 +380,11 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         if keep_ready {
             runtime::page_out_hidden();
         }
+        // On demand: stay warm for a short grace after a window closes, then exit. A peer's --serve start keeps
+        // its own 20 s wait until it opens a window.
+        if shown && !keep_ready && !u.quit {
+            idle_until = Some(Instant::now() + warm_grace());
+        }
         // Headless: jobs keep running (decision 14); a hand-off reopens the window.
         let reopen = loop {
             if u.quit {
@@ -386,6 +402,10 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             if again {
                 break true;
             }
+            // Restart waits for running jobs (a job is never cut off), then hands over.
+            if u.restart && u.running_jobs() == 0 {
+                break false;
+            }
             if u.running_jobs() == 0 && !keep_ready && idle_until.is_none_or(|d| Instant::now() >= d) {
                 break false;
             }
@@ -394,7 +414,27 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         if !reopen {
             // Let the last job's activity entry and Link event go out.
             let _ = u.pump();
+            let restart = u.restart && !u.quit;
+            let (was, show) = (u.shape, u.restart_show);
             drop(b);
+            if restart {
+                // The successor comes back the way this one was: the window it showed, or resident with Keep ready.
+                // Hidden without Keep ready, the next shortcut starts a fresh instance: nothing to start now.
+                let args: Option<&[&str]> = match was {
+                    _ if !show => keep_ready.then_some(&["--serve"][..]),
+                    arcade_control::ui::Shape::Popup(arcade_control::cli::Popup::Processes) => Some(&["--toggle", "processes"][..]),
+                    arcade_control::ui::Shape::Popup(arcade_control::cli::Popup::Apps) => Some(&["--toggle", "apps"][..]),
+                    arcade_control::ui::Shape::Full => Some(&[][..]),
+                };
+                drop(server);
+                drop(instance);
+                if let Some(args) = args {
+                    if let Err(e) = runtime::spawn_successor(args) {
+                        eprintln!("arcade-control: Couldn't restart: {e}");
+                    }
+                }
+                return ExitCode::SUCCESS;
+            }
             drop(server);
             return ExitCode::SUCCESS;
         }

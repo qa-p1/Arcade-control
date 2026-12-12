@@ -29,7 +29,7 @@ pub struct AvailGroup {
 #[derive(Default)]
 pub struct AppsView {
     pub items: Vec<Item>,
-    key: Option<(String, bool, bool, u64, usize)>,
+    key: Option<(String, bool, bool, u64, usize, bool)>,
     pub avail: Vec<AvailGroup>,
     found_q: String,
     pending: Option<(String, Instant)>,
@@ -48,7 +48,8 @@ fn norm(s: &str) -> String {
 }
 
 impl AppsView {
-    pub fn refresh(&mut self, store: &mut Store, q: &str, all: bool, discover: bool) {
+    /// `learn`: order by what you use most (the apps popup); the full app's Installed list stays alphabetical.
+    pub fn refresh(&mut self, store: &mut Store, q: &str, all: bool, discover: bool, learn: bool) {
         let q = q.trim();
         // Network searches: after 300 ms of no typing, 2+ characters.
         if q.chars().count() >= 2 && q != self.asked {
@@ -65,7 +66,7 @@ impl AppsView {
         } else if q.chars().count() < 2 {
             self.pending = None;
         }
-        let key = (q.to_string(), all, discover, store.gen, self.avail.len() + self.found_q.len());
+        let key = (q.to_string(), all, discover, store.gen, self.avail.len() + self.found_q.len(), learn);
         if self.key.as_ref() == Some(&key) {
             return;
         }
@@ -87,7 +88,10 @@ impl AppsView {
                     control_core::search::best(q, &f).map(|s| (s, i))
                 })
                 .collect();
-            hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            // Best match first; then what you use most (frecency), then by name.
+            let now = crate::now_ms();
+            let used = |i: usize| if learn { store.frecency.score(&store.apps[i].key, now) } else { 0.0 };
+            hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| used(b.1).total_cmp(&used(a.1))).then(a.1.cmp(&b.1)));
             self.items.extend(hits.into_iter().map(|(_, i)| Item::Installed(i)));
         }
         if !q.is_empty() && self.found_q == q {
@@ -172,6 +176,9 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
     let app = c.apps.selected_app(&c.store, sel).cloned();
     if take(ctx, false, false, Key::Enter) && app.is_some() {
         c.pane = Pane::Details;
+        if let Some(a) = &app {
+            c.store.used(&a.key);
+        }
     }
     if take(ctx, false, false, Key::Tab) {
         if let Some(a) = &app {
@@ -226,7 +233,10 @@ fn open_app(c: &mut ControlUi, a: &App) {
         },
     };
     match res {
-        Ok(()) => c.close = true,
+        Ok(()) => {
+            c.store.used(&a.key);
+            c.close = true
+        }
         Err(_) => c.toast(&format!("Couldn't open {}. It has no launcher Control knows about.", a.name), Tone::Warn),
     }
 }
@@ -398,6 +408,9 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     }
     if dbl.is_some() {
         c.pane = Pane::Details;
+        if let Some(key) = c.apps.selected_app(&c.store, c.sel).map(|a| a.key.clone()) {
+            c.store.used(&key);
+        }
     }
     if !c.apps.search_errs.is_empty() && !c.query.is_empty() {
         ui.label(egui::RichText::new(format!("Some sources didn't answer: {}", c.apps.search_errs.join("; "))).size(11.5).color(colour(kit.ink.warn)));

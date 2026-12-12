@@ -7,6 +7,7 @@ pub mod history;
 pub mod hotkey;
 pub mod installer;
 pub mod link;
+pub mod motion;
 pub mod store;
 pub mod theme;
 pub mod timer;

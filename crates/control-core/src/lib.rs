@@ -5,6 +5,7 @@
 pub mod activity;
 pub mod cache;
 pub mod files;
+pub mod frecency;
 pub mod jobs;
 pub mod merge;
 pub mod model;
