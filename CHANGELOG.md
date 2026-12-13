@@ -31,6 +31,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **"Take it from Control" and "Take it from <App>" finish the job.** Another app taking Control's shortcut now
+  clears it (Link refused the empty shortcut it sends), Control registers a shortcut it took again once the other app
+  lets go, and an open Settings window shows the change. "How the shortcuts work" no longer starts with "and" when
+  one shortcut is empty.
 - **The Apps and Processes shortcuts work on Windows.** They relied on Start-menu shortcut keys that were never set,
   so nothing fired. Control now registers them itself and re-registers at once when you change them; a shortcut
   another program holds shows why in Settings.

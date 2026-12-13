@@ -322,6 +322,10 @@ impl ControlUi {
                 self.store.used(&key);
                 false
             }
+            UiCmd::ShortcutsChanged => {
+                self.store.settings.shortcuts = crate::settings().shortcuts;
+                false
+            }
             UiCmd::Restart => {
                 self.restart_show |= self.ctx.is_some() && !self.close;
                 self.restart = true;

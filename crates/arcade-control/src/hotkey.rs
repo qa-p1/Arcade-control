@@ -56,13 +56,29 @@ pub fn mode() -> Mode {
 
 /// What Settings shows for the current desktop.
 pub fn describe(s: &Shortcuts) -> String {
-    match mode() {
-        Mode::Hyprland => format!("{} and {} are bound in Hyprland while you're signed in (nothing is written to your config).", s.apps, s.processes),
-        Mode::Native => format!("{} and {} work everywhere.", s.apps, s.processes),
-        Mode::StartMenu => {
-            let shown = |a: &str| arcade_link::accelerator::display(a, arcade_link::accelerator::Platform::Windows).unwrap_or_else(|_| a.to_string());
-            format!("{} and {} work everywhere while Arcade Control is in the tray. Closing the window keeps it there.", shown(&s.apps), shown(&s.processes))
+    let windows = matches!(mode(), Mode::StartMenu);
+    let shown = |a: &str| {
+        if windows {
+            arcade_link::accelerator::display(a, arcade_link::accelerator::Platform::Windows).unwrap_or_else(|_| a.to_string())
+        } else {
+            a.to_string()
         }
+    };
+    // An empty shortcut (cleared, or taken by another app) is left out of the sentence.
+    let set: Vec<String> = [&s.apps, &s.processes].into_iter().filter(|a| !a.trim().is_empty()).map(|a| shown(a)).collect();
+    let (keys, verb) = match set.as_slice() {
+        [] => return "No shortcuts are set. Record one above to open Control from anywhere.".into(),
+        [one] => (one.clone(), "works"),
+        [a, b] => (format!("{a} and {b}"), "work"),
+        _ => unreachable!("two shortcuts at most"),
+    };
+    match mode() {
+        Mode::Hyprland => {
+            let are = if verb == "works" { "is" } else { "are" };
+            format!("{keys} {are} bound in Hyprland while you're signed in (nothing is written to your config).")
+        }
+        Mode::Native => format!("{keys} {verb} everywhere."),
+        Mode::StartMenu => format!("{keys} {verb} everywhere while Arcade Control is in the tray. Closing the window keeps it there."),
         Mode::Manual => format!("Bind these in your desktop's keyboard settings:\n{}\n{}", command("apps"), command("processes")),
     }
 }

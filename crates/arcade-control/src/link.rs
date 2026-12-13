@@ -25,6 +25,8 @@ pub enum UiCmd {
     Uninstall(String),
     /// An app was opened from elsewhere (Arcade Find's `search.run`): count the use.
     Used(String),
+    /// Another app changed a shortcut (`app.shortcuts.set`, e.g. its "Take it from Control"): reload them.
+    ShortcutsChanged,
     Quit,
     /// Restart (RT-2): close, wait for running jobs, start a successor.
     Restart,
@@ -235,7 +237,15 @@ impl Handler for ControlHandler {
     }
 
     fn shortcuts_set(&self, id: &str, accelerator: &str) -> Result<arcade_link::app::ShortcutSetResult, LinkError> {
-        set_shortcut(id, accelerator)
+        let result = set_shortcut(id, accelerator)?;
+        // The open window keeps its settings in memory: show the new shortcut there too.
+        if let Some(tx) = &self.ui {
+            let _ = tx.lock().map(|t| t.send(UiCmd::ShortcutsChanged));
+            if let Some(w) = &self.wake {
+                w();
+            }
+        }
+        Ok(result)
     }
 
     /// A row of Control's snapshot picked in Find: the app is looked up again in Control's own index, never taken

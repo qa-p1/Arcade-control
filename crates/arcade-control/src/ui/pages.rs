@@ -2345,7 +2345,10 @@ fn release_from_peer(taken: arcade_link::hotkeys::Conflict) {
     if let arcade_link::hotkeys::ConflictKind::Arcade { app_id, shortcut_id, .. } = taken.kind {
         let _ = std::thread::Builder::new().name("control-release".into()).spawn(move || {
             let me = arcade_link::PeerInfo { id: crate::ID.into(), version: crate::VERSION.into() };
-            arcade_link::hotkeys::release_from_peer(&arcade_link::Locations::discover(), &me, &app_id, &shortcut_id);
+            if arcade_link::hotkeys::release_from_peer(&arcade_link::Locations::discover(), &me, &app_id, &shortcut_id) {
+                // The save already tried to register the chord while the peer still held it: register it again now.
+                crate::resident::set_shortcuts(&crate::settings().shortcuts);
+            }
         });
     }
 }
