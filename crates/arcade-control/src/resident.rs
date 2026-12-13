@@ -143,6 +143,20 @@ pub fn problem(id: &str) -> Option<String> {
     SHARED.get()?.problems.lock().ok()?.iter().find(|(p, _)| p == id).map(|(_, why)| why.clone())
 }
 
+/// The resident's part of `--status` (tray and shortcuts), current even while no window draws: the window's part
+/// of the answer is refreshed per frame, and a hidden resident draws none.
+pub fn status() -> Option<serde_json::Value> {
+    let s = SHARED.get()?;
+    let sc = s.shortcuts.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    Some(serde_json::json!({
+        "tray": tray_state(),
+        "shortcuts": {
+            "apps": {"accelerator": sc.apps, "problem": problem("apps")},
+            "processes": {"accelerator": sc.processes, "problem": problem("processes")},
+        },
+    }))
+}
+
 /// `status.tray`: "own", "hosted" or "none".
 pub fn tray_state() -> &'static str {
     SHARED.get().map_or("none", |s| *s.tray.lock().unwrap_or_else(|e| e.into_inner()))

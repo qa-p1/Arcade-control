@@ -283,7 +283,11 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         let status = ui_status.clone();
         let handler: handoff::Handler = Arc::new(move |args: Vec<String>| {
             if args == ["--status"] {
-                return Ok(status.lock().map(|g| g.clone()).unwrap_or_default());
+                let mut answer = status.lock().map(|g| g.clone()).unwrap_or_default();
+                if let (Some(fields), Some(answer)) = (arcade_control::resident::status(), answer.as_object_mut()) {
+                    answer.extend(fields.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())));
+                }
+                return Ok(answer);
             }
             let c = if args == [OPEN_FULL] { UiCmd::Open } else { link::window_command(&args)? };
             tx.lock().map_err(|_| "ui".to_string())?.send(c).map_err(|_| "the window closed".to_string())?;
