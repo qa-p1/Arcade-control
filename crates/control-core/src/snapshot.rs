@@ -233,7 +233,8 @@ mod tests {
 
     #[test]
     fn stays_within_link_limits() {
-        let apps: Vec<App> = (0..2600).map(|i| app(SourceId::Flatpak, &format!("org.example.App{i}"), &format!("App {i} {}", "x".repeat(200)), Some("x"))).collect();
+        let apps: Vec<App> =
+            (0..2600).map(|i| app(SourceId::Flatpak, &format!("org.example.App{i}"), &format!("App {i} {}", "x".repeat(200)), Some("x"))).collect();
         let items = build(&apps, &Frecency::default(), &Aliases::default(), NOW, &|_| None);
         assert!(items.len() <= MAX_ITEMS);
         assert!(serde_json::to_vec(&items).unwrap().len() <= MAX_BYTES);

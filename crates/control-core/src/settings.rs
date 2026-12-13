@@ -63,8 +63,11 @@ pub struct Settings {
     pub update_check: bool,
     /// The one-hour process history sampler (off, decision 30).
     pub history: bool,
-    /// Keep the window process ready after hiding (risk R1; off by default).
+    /// Keep the window process ready after hiding (risk R1; off by default). Windows and Linux keep Control in the
+    /// tray after its window closes regardless (1.1.0), so this only matters on macOS.
     pub keep_ready: bool,
+    /// Start in the tray when you sign in, so the shortcuts work after a restart (Windows and Linux; on by default).
+    pub start_at_login: bool,
     /// Link "Connect with other Arcade apps".
     pub link_enabled: bool,
     /// Storage scans cross filesystem boundaries.
@@ -84,6 +87,7 @@ impl Default for Settings {
             update_check: true,
             history: false,
             keep_ready: false,
+            start_at_login: true,
             link_enabled: true,
             cross_filesystems: false,
         }

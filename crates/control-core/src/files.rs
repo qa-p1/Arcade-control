@@ -68,9 +68,7 @@ impl Dirs {
 
     /// Control ran here before: it left settings, a scan, an update check, activity or frecency.
     pub fn used_before(&self) -> bool {
-        let indexed = std::fs::read_dir(&self.cache)
-            .map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("index-")))
-            .unwrap_or(false);
+        let indexed = std::fs::read_dir(&self.cache).map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("index-"))).unwrap_or(false);
         indexed || [self.settings(), self.updates(), self.activity(), self.frecency()].iter().any(|p| p.exists())
     }
 }
@@ -81,11 +79,7 @@ impl Dirs {
 pub fn settings_for(dirs: &Dirs, os: &str) -> crate::settings::Settings {
     match load::<crate::settings::Settings>(&dirs.settings()) {
         Loaded::Fresh(mut s) if os == "macos" => {
-            s.shortcuts = if dirs.used_before() {
-                crate::settings::Shortcuts::legacy_macos()
-            } else {
-                crate::settings::Shortcuts::defaults("macos")
-            };
+            s.shortcuts = if dirs.used_before() { crate::settings::Shortcuts::legacy_macos() } else { crate::settings::Shortcuts::defaults("macos") };
             let _ = save(&dirs.settings(), &s);
             s
         }

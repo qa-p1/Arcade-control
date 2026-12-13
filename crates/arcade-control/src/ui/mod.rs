@@ -225,6 +225,8 @@ pub struct ControlUi {
     pub trimmed: bool,
     /// Hyprland without Lua: placed by runtime dispatch once the window has mapped.
     pub placed: bool,
+    /// Windows: the shown window has taken the foreground.
+    pub raised: bool,
     /// The pane a review or log returns to on Escape (UI-2: review → details → list).
     back_to_details: bool,
     /// What `--status` reports about the window (the desktop tests read it).
@@ -267,6 +269,7 @@ impl ControlUi {
             motion: None,
             trimmed: false,
             placed: false,
+            raised: false,
             back_to_details: false,
             status: Default::default(),
             ctx: None,
@@ -287,6 +290,11 @@ impl ControlUi {
                 self.restart = true;
                 self.close = true;
                 false
+            }
+            UiCmd::Open => {
+                self.shape = Shape::Full;
+                self.go(Page::Installed);
+                true
             }
             UiCmd::Toggle(p) => {
                 if self.ctx.is_some() && self.shape == Shape::Popup(p) {
@@ -716,6 +724,11 @@ impl ControlUi {
             "marks": self.marks.len(),
             "jobs": self.running_jobs(),
             "lineOpen": self.page == Page::Logs && self.pages.logs_open,
+            "tray": crate::resident::tray_state(),
+            "shortcuts": {
+                "apps": {"accelerator": self.store.settings.shortcuts.apps, "problem": crate::resident::problem("apps")},
+                "processes": {"accelerator": self.store.settings.shortcuts.processes, "problem": crate::resident::problem("processes")},
+            },
         })
     }
 
@@ -856,6 +869,18 @@ impl ControlUi {
             self.placed = true;
             let size = if self.shape == Shape::Full { FULL } else { POPUP };
             std::thread::spawn(move || crate::hotkey::place(size.x, size.y));
+        }
+        // Opened by a shortcut or the tray: take the foreground (Windows would leave it behind the active app). eframe
+        // shows the window after its first frame, so try on the following frames for up to two seconds.
+        if cfg!(windows) && !self.raised && self.first_paint.is_some() {
+            let waited = self.opened_at.map_or(Duration::MAX, |t| t.elapsed());
+            self.raised = arcade_link::hotkeys::bring_to_front() || waited > Duration::from_secs(2);
+            if std::env::var_os("ARCADE_CONTROL_DEBUG").is_some() && self.raised {
+                eprintln!("arcade-control: raised after {} ms", waited.as_millis());
+            }
+            if !self.raised {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            }
         }
         if !self.trimmed && self.opened_at.is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {
             self.trimmed = true;

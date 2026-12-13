@@ -53,7 +53,10 @@ pub fn source_of(app: &App, os: &str) -> Option<Source> {
             })
         }
         "macos" => app.records.iter().find_map(|r| {
-            r.install_path.as_ref().filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("app"))).map(|p| Source::Bundle(p.clone()))
+            r.install_path
+                .as_ref()
+                .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("app")))
+                .map(|p| Source::Bundle(p.clone()))
         }),
         _ => {
             for r in &app.records {

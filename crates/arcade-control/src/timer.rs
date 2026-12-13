@@ -133,8 +133,11 @@ pub fn files(p: &Paths, os: &str, keeper: bool) -> Vec<(PathBuf, String)> {
             if keeper {
                 v.push((
                     p.autostart(),
+                    // 1.1.0: the resident tray process (it also holds the shortcuts); the file name is kept so
+                    // an upgrade replaces the old keeper entry.
                     format!(
-                        "[Desktop Entry]\nType=Application\nName=Arcade Control shortcuts\nExec={q} --keeper\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+                        "[Desktop Entry]\nType=Application\nName=Arcade Control\nComment=Arcade Control in the tray, with its shortcuts\nExec={q} --background\nIcon={}\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+                        crate::DESKTOP_ID
                     ),
                 ));
             }
@@ -168,7 +171,9 @@ pub fn files(p: &Paths, os: &str, keeper: bool) -> Vec<(PathBuf, String)> {
 pub fn install(p: &Paths, settings: &control_core::settings::Settings) -> Result<(), String> {
     let update_check = settings.update_check;
     let os = control_core::settings::current_os();
-    let keeper = matches!(crate::hotkey::mode(), crate::hotkey::Mode::Hyprland | crate::hotkey::Mode::Native);
+    // Linux: the login entry starts Control in the tray (Start at login). macOS: the keeper where hotkeys need one.
+    let keeper =
+        if os == "linux" { settings.start_at_login } else { matches!(crate::hotkey::mode(), crate::hotkey::Mode::Hyprland | crate::hotkey::Mode::Native) };
     // The sampler stops by itself when the setting is off; this removes or adds its login entry.
     let history = apply_history(p, os, settings.history);
     match os {
@@ -177,10 +182,14 @@ pub fn install(p: &Paths, settings: &control_core::settings::Settings) -> Result
                 let tr = format!("\"{}\" --check-updates", exe());
                 run("schtasks", &["/Create", "/F", "/SC", "DAILY", "/ST", "12:17", "/TN", "Arcade Control updates", "/TR", &tr])?;
             }
-            crate::hotkey::set_start_menu(&settings.shortcuts)?;
+            let _ = crate::hotkey::set_start_menu();
+            set_run_entry(settings.start_at_login)?;
             history
         }
         _ => {
+            if os == "linux" && !keeper {
+                let _ = std::fs::remove_file(p.autostart());
+            }
             for (path, text) in files(p, os, keeper) {
                 if !update_check && path.to_string_lossy().contains("updates") {
                     continue;
@@ -209,6 +218,7 @@ pub fn uninstall(p: &Paths) -> Result<(), String> {
     match os {
         "windows" => {
             let _ = run("schtasks", &["/Delete", "/F", "/TN", "Arcade Control updates"]);
+            let _ = set_run_entry(false);
         }
         "linux" => {
             let _ = run("systemctl", &["--user", "disable", "--now", &format!("{TIMER}.timer")]);
@@ -227,6 +237,55 @@ pub fn uninstall(p: &Paths) -> Result<(), String> {
         let _ = run("systemctl", &["--user", "daemon-reload"]);
     }
     Ok(())
+}
+
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "Arcade Control";
+
+/// Windows: the per-user Run entry that starts Control in the tray at sign-in.
+fn set_run_entry(on: bool) -> Result<(), String> {
+    if on {
+        let command = format!("\"{}\" --background", exe());
+        run("reg", &["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &command, "/f"])
+    } else {
+        // Absent already is fine.
+        let _ = run("reg", &["delete", RUN_KEY, "/v", RUN_VALUE, "/f"]);
+        Ok(())
+    }
+}
+
+/// Called by the tray process at start: adds a missing login entry when Start at login is on, so an upgrade from the
+/// on-demand versions keeps its shortcuts after the next restart without a reinstall. Development builds (under a
+/// cargo `target` directory) never register themselves.
+pub fn ensure_login(settings: &control_core::settings::Settings) {
+    let exe = exe();
+    if !settings.start_at_login || exe.contains(&format!("{0}target{0}", std::path::MAIN_SEPARATOR)) {
+        return;
+    }
+    match control_core::settings::current_os() {
+        "windows" => {
+            let want = format!("\"{exe}\" --background");
+            let have = arcade_link::process::command("reg")
+                .args(["query", RUN_KEY, "/v", RUN_VALUE])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).contains(&want))
+                .unwrap_or(false);
+            if !have {
+                let _ = set_run_entry(true);
+            }
+        }
+        "linux" => {
+            let p = Paths::system();
+            if !p.autostart().exists() {
+                for (path, text) in files(&p, "linux", true) {
+                    if path == p.autostart() {
+                        let _ = control_core::files::write_atomic(&path, text.as_bytes());
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 pub fn status(p: &Paths) -> Value {

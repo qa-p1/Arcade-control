@@ -20,6 +20,8 @@ pub enum UiCmd {
         path: Option<std::path::PathBuf>,
     },
     Toggle(Popup),
+    /// The full window on Installed (tray "Open Arcade Control").
+    Open,
     Uninstall(String),
     Quit,
     /// Restart (RT-2): close, wait for running jobs, start a successor.
@@ -183,6 +185,8 @@ pub fn set_shortcut(id: &str, accelerator: &str) -> Result<arcade_link::app::Sho
     }
     control_core::files::save(&path, &settings).map_err(|e| LinkError::internal(e.to_string()))?;
     let _ = write_document();
+    // The running tray process re-registers at once; the open window picks the file up on its next settings load.
+    crate::resident::set_shortcuts(&settings.shortcuts);
     let applied = crate::timer::install(&crate::timer::Paths::system(), &settings).is_ok();
     let via = match crate::hotkey::mode() {
         crate::hotkey::Mode::Hyprland => arcade_link::app::ShortcutVia::HyprlandRuntime,

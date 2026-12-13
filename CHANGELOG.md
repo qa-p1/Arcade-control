@@ -5,6 +5,26 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Control lives in the tray on Windows and Linux.** Closing the window keeps it running with its shortcuts held;
+  quit from the tray menu (Open, Apps, Running apps, Settings, Troubleshooting, Quit). When Arcade Tools hosts tray
+  entries, Control's appear in Tools' menu instead of a second icon. "Start at login" (on by default) replaces Keep
+  ready there: a Run entry on Windows, an autostart entry on Linux, both starting it with `--background`. Hidden in
+  the tray it uses about 10 MB private memory. macOS keeps the on-demand model.
+
+### Fixed
+
+- **The Apps and Processes shortcuts work on Windows.** They relied on Start-menu shortcut keys that were never set,
+  so nothing fired. Control now registers them itself and re-registers at once when you change them; a shortcut
+  another program holds shows why in Settings.
+- **Any shortcut can be picked, with conflicts shown.** The recorder catches Win combinations and chords other apps
+  hold, names punctuation keys correctly, and says who already uses a chord: another Arcade app (**Take it from
+  <App>**), Windows itself (**Use anyway** when Windows would still allow it) or another program. The two rows no
+  longer share one recorder.
+- **Popups opened by a shortcut come to the front** with keyboard focus instead of opening behind the current window.
+- Starting Control again with no arguments opens the full app instead of the Apps popup.
+
 ## [1.1.0] - 2026-12-12
 
 ### Added
