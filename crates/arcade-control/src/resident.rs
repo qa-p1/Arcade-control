@@ -11,6 +11,9 @@
 //!   while Tools shows Control's submenu, and shows it again within a second.
 //! - macOS keeps the on-demand model and its keeper (unchanged).
 
+// macOS compiles the shared state but its `imp` is a no-op, so most of it goes unused there.
+#![cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 
