@@ -45,9 +45,33 @@ pub struct Store {
     pub gen: u64,
     /// What you open and manage most: it orders the apps popup when nothing is typed.
     pub frecency: control_core::frecency::Frecency,
+    /// Your short words for apps ("ff" for Firefox): matched first in search, and in Find through the snapshot.
+    pub aliases: control_core::aliases::Aliases,
+    /// App key -> its cached icon (PNG), once resolved off the UI thread.
+    pub icons: std::collections::HashMap<String, std::path::PathBuf>,
+    /// An icon pass is running (one at a time).
+    resolving: bool,
+    /// Control had run here before this start (read before anything is written).
+    pub used_before: bool,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// The merged apps from the per-source cache alone (no scan): what `search.run` looks a picked row up in.
+pub fn cached_apps(dirs: &Dirs, os: &str) -> Vec<App> {
+    let settings: Settings = files::settings_for(dirs, os);
+    let mut protected = Protected::defaults(os);
+    for p in &settings.protected_add {
+        protected.add_package(p);
+    }
+    protected.packages.retain(|p| !settings.protected_remove.contains(&p.0));
+    let mut all = Vec::new();
+    for src in sources(os) {
+        let idx: Index = files::load(&dirs.index(src.id().as_str())).into_inner();
+        all.extend(idx.records);
+    }
+    merge(all, &protected)
 }
 
 pub fn sources(os: &str) -> Vec<Arc<dyn Source>> {
@@ -56,6 +80,8 @@ pub fn sources(os: &str) -> Vec<Arc<dyn Source>> {
 
 impl Store {
     pub fn new(cx: ScanCx, dirs: Dirs, wake: Arc<dyn Fn() + Send + Sync>) -> Store {
+        // Before settings_for: a first start on macOS writes its settings file.
+        let used_before = dirs.used_before();
         let settings: Settings = files::settings_for(&dirs, cx.os);
         let mut protected = Protected::defaults(cx.os);
         for p in &settings.protected_add {
@@ -64,6 +90,7 @@ impl Store {
         protected.packages.retain(|p| !settings.protected_remove.contains(&p.0));
         let (tx, rx) = channel();
         let frecency = files::load(&dirs.frecency()).into_inner();
+        let aliases = files::load(&dirs.aliases()).into_inner();
         let mut s = Store {
             cx: Arc::new(cx),
             dirs,
@@ -78,11 +105,19 @@ impl Store {
             details: BTreeMap::new(),
             gen: 0,
             frecency,
+            aliases,
+            icons: std::collections::HashMap::new(),
+            resolving: false,
+            used_before,
             tx,
             rx,
             wake,
         };
         s.load_cache();
+        // Icons and Find's snapshot from the cache straight away; a scan refreshes both.
+        if std::env::var_os("ARCADE_CONTROL_NO_SCAN").is_none() || std::env::var_os("ARCADE_CONTROL_ICONS").is_some() {
+            s.resolve_icons();
+        }
         s
     }
 
@@ -113,12 +148,84 @@ impl Store {
     pub fn used(&mut self, key: &str) {
         self.frecency.record(key, crate::now_ms());
         self.save_frecency();
+        self.publish();
     }
 
     pub fn clear_frecency(&mut self) {
         self.frecency.clear();
         self.save_frecency();
         self.gen += 1;
+        self.publish();
+    }
+
+    /// Gives an app an alias (moving it from another app). Returns the stored form.
+    pub fn add_alias(&mut self, key: &str, alias: &str) -> Result<String, String> {
+        let a = self.aliases.assign(key, alias)?;
+        self.aliases_changed();
+        Ok(a)
+    }
+
+    pub fn remove_alias(&mut self, key: &str, alias: &str) {
+        self.aliases.remove(key, Some(alias));
+        self.aliases_changed();
+    }
+
+    pub fn clear_aliases(&mut self) {
+        self.aliases.clear();
+        self.aliases_changed();
+    }
+
+    fn aliases_changed(&mut self) {
+        let _ = files::save(&self.dirs.aliases(), &self.aliases);
+        self.gen += 1;
+        self.publish();
+    }
+
+    /// Resolves app icons off the UI thread (cached files are reused), then rewrites Find's snapshot with them.
+    pub fn resolve_icons(&mut self) {
+        if self.resolving || self.apps.is_empty() {
+            return;
+        }
+        self.resolving = true;
+        let (apps, os, dir) = (self.apps.clone(), self.cx.os, self.dirs.icons());
+        self.background(move |_| {
+            let icons = crate::icons::resolve(&apps, os, &dir);
+            Box::new(move |s: &mut Store| {
+                s.resolving = false;
+                s.icons = icons;
+                s.gen += 1;
+                s.publish();
+            })
+        });
+    }
+
+    /// Control's search snapshot for Arcade Find (Link 1.4, `<registry>/../search/arcade.control.json`): the listed apps
+    /// with their icons, aliases and how much you use them. Written off the UI thread, only when it changed; removed
+    /// while Link is off.
+    pub fn publish(&self) {
+        let link = self.settings.link_enabled;
+        let now = crate::now_ms();
+        let items = if link {
+            let icon = |a: &App| self.icons.get(&a.key).map(|p| p.to_string_lossy().to_string());
+            control_core::snapshot::build(&self.apps, &self.frecency, &self.aliases, now, &icon)
+        } else {
+            Vec::new()
+        };
+        if link && items.is_empty() {
+            return; // Nothing scanned yet: keep the last snapshot.
+        }
+        static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _ = std::thread::Builder::new().name("control-snapshot".into()).spawn(move || {
+            let _g = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+            let loc = arcade_link::Locations::discover();
+            if !link {
+                let _ = arcade_link::search::remove_snapshot(&loc, crate::ID);
+                return;
+            }
+            let items: Vec<arcade_link::search::SearchItem> =
+                items.iter().filter_map(|i| serde_json::to_value(i).ok().and_then(|v| arcade_link::search::SearchItem::parse(&v))).collect();
+            let _ = arcade_link::search::write_snapshot(&loc, crate::ID, &items);
+        });
     }
 
     fn save_frecency(&self) {
@@ -244,6 +351,7 @@ impl Store {
                     }
                     self.remerge();
                     if self.scanning == 0 {
+                        self.resolve_icons();
                         out.push(Msg::ScanDone);
                     }
                 }
@@ -255,6 +363,7 @@ impl Store {
                         self.remerge();
                     }
                     if self.scanning == 0 {
+                        self.resolve_icons();
                         out.push(Msg::ScanDone);
                     }
                 }

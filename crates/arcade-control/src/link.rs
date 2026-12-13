@@ -23,6 +23,8 @@ pub enum UiCmd {
     /// The full window on Installed (tray "Open Arcade Control").
     Open,
     Uninstall(String),
+    /// An app was opened from elsewhere (Arcade Find's `search.run`): count the use.
+    Used(String),
     Quit,
     /// Restart (RT-2): close, wait for running jobs, start a successor.
     Restart,
@@ -55,7 +57,9 @@ pub fn menu_command(id: &str) -> Option<UiCmd> {
 /// the extras and Restart only for what a peer advertises, and its shortcut editor needs `app.shortcuts.set`.
 pub fn methods() -> Vec<String> {
     use arcade_link::wire::method;
-    [method::APP_SETTINGS, method::APP_RESTART, method::APP_MENU, method::APP_MENU_INVOKE, method::APP_SHORTCUTS_SET].map(String::from).to_vec()
+    [method::APP_SETTINGS, method::APP_RESTART, method::APP_MENU, method::APP_MENU_INVOKE, method::APP_SHORTCUTS_SET, method::SEARCH_RUN]
+        .map(String::from)
+        .to_vec()
 }
 
 pub fn actions() -> Vec<Action> {
@@ -93,6 +97,8 @@ pub fn manifest() -> Manifest {
 pub struct ControlHandler {
     pub ui: Option<Mutex<Sender<UiCmd>>>,
     pub wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    /// The window's `--status` answer (its PERF-3 first-frame times go into `app.status`).
+    pub status: Option<std::sync::Arc<Mutex<Value>>>,
 }
 
 /// A second start's command line, as a command for the window (RT-1).
@@ -158,6 +164,8 @@ pub fn document() -> arcade_link::manifest::ManifestDocument {
             menu: menu_items(),
             docs: Some(Docs { version: crate::VERSION.into() }),
             install: Some(install_method()),
+            // Find lists the installed apps from Control's snapshot file, even while Control isn't running.
+            search: Some(arcade_link::search::SearchProvider::snapshot("Apps", &["app"])),
             ..Default::default()
         },
     }
@@ -229,6 +237,33 @@ impl Handler for ControlHandler {
         set_shortcut(id, accelerator)
     }
 
+    /// A row of Control's snapshot picked in Find: the app is looked up again in Control's own index, never taken
+    /// from the caller. Uninstall only opens Control's review, which asks first.
+    fn search_run(&self, request: &arcade_link::search::SearchRunRequest) -> Result<arcade_link::search::SearchRunReply, LinkError> {
+        use control_core::snapshot::{LAUNCH, SHOW, UNINSTALL};
+        let apps = crate::store::cached_apps(&crate::dirs(), control_core::settings::current_os());
+        let app = apps
+            .into_iter()
+            .find(|a| a.key == request.item && control_core::snapshot::listed(a))
+            .ok_or_else(|| LinkError::not_found("That app isn't installed any more."))?;
+        match request.action.as_str() {
+            LAUNCH => {
+                crate::exec::launch_app(&app)
+                    .map_err(|_| LinkError::unavailable(format!("Couldn't open {}. It has no launcher Control knows about.", app.name)))?;
+                // Count the use (Find's ranking and Wheel's suggestions follow it); fine if no window is listening.
+                if let Some(tx) = &self.ui {
+                    let _ = tx.lock().map(|t| t.send(UiCmd::Used(app.key.clone())));
+                }
+                Ok(arcade_link::search::SearchRunReply::Done)
+            }
+            SHOW => self
+                .to_ui(UiCmd::Show { page: Some("apps".into()), query: Some(app.name.clone()), path: None })
+                .map(|_| arcade_link::search::SearchRunReply::Done),
+            UNINSTALL => self.to_ui(UiCmd::Uninstall(app.key.clone())).map(|_| arcade_link::search::SearchRunReply::Done),
+            _ => Err(LinkError::not_found("no such action")),
+        }
+    }
+
     fn describe(&self) -> Vec<Action> {
         actions()
     }
@@ -292,7 +327,11 @@ impl Handler for ControlHandler {
     }
 
     fn status(&self) -> Value {
-        json!({"onDemand": true})
+        let mut v = json!({"onDemand": !crate::resident::active()});
+        if let Some(ff) = self.status.as_ref().and_then(|s| s.lock().ok().and_then(|g| g.get("firstFrameMs").cloned())) {
+            v["firstFrameMs"] = ff;
+        }
+        v
     }
 }
 
@@ -364,7 +403,7 @@ mod tests {
     #[test]
     fn a_window_instance_advertises_the_standard_menu_methods() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let h = ControlHandler { ui: Some(Mutex::new(tx)), wake: None };
+        let h = ControlHandler { ui: Some(Mutex::new(tx)), wake: None, status: None };
         let m = h.methods();
         for want in ["app.settings", "app.restart", "app.menu", "app.menu.invoke", "app.shortcuts.set"] {
             assert!(m.iter().any(|x| x == want), "{want}");
@@ -379,7 +418,7 @@ mod tests {
         }
         assert!(h.menu_invoke("nope").is_err());
         // One-shot mode has no window: nothing optional is advertised.
-        assert!(ControlHandler { ui: None, wake: None }.methods().is_empty());
+        assert!(ControlHandler { ui: None, wake: None, status: None }.methods().is_empty());
     }
 
     #[test]

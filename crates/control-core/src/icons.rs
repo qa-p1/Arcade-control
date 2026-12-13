@@ -45,6 +45,10 @@ pub fn source_of(app: &App, os: &str) -> Option<Source> {
                     return Some(if is_image(&p) { Source::File(p) } else { Source::Resource(p, i) });
                 }
             }
+            // Store apps: the list logo their package ships.
+            if let Some(logo) = app.records.iter().filter(|r| r.source == SourceId::Store).find_map(|r| r.install_path.as_deref().and_then(appx_logo)) {
+                return Some(Source::File(logo));
+            }
             app.records.iter().find_map(|r| {
                 r.install_path
                     .as_ref()
@@ -78,6 +82,65 @@ pub fn source_of(app: &App, os: &str) -> Option<Source> {
             app.records.iter().find(|r| r.source == SourceId::Flatpak).map(|r| Source::Named(r.id.clone()))
         }
     }
+}
+
+/// A Store package's list logo: `Square44x44Logo` of its first app in `AppxManifest.xml` (else the package `Logo`),
+/// resolved to the best file on disk. Packages ship qualified variants (`.targetsize-64_altform-unplated.png`,
+/// `.scale-200.png`); an unplated target size of at least 64 px wins, then the largest scale.
+pub fn appx_logo(install: &Path) -> Option<PathBuf> {
+    let manifest = std::fs::read_to_string(install.join("AppxManifest.xml")).ok()?;
+    let attr = |name: &str| -> Option<String> {
+        let at = manifest.find(&format!("{name}=\""))? + name.len() + 2;
+        let end = manifest[at..].find('"')?;
+        Some(manifest[at..at + end].to_string())
+    };
+    let element = |name: &str| -> Option<String> {
+        let at = manifest.find(&format!("<{name}>"))? + name.len() + 2;
+        let end = manifest[at..].find('<')?;
+        Some(manifest[at..at + end].trim().to_string())
+    };
+    for logical in [attr("Square44x44Logo"), element("Logo")].into_iter().flatten() {
+        let rel = PathBuf::from(logical.replace('\\', "/"));
+        let (Some(dir), Some(stem)) = (rel.parent(), rel.file_stem().and_then(|s| s.to_str())) else { continue };
+        let folder = install.join(dir);
+        let exact = folder.join(rel.file_name()?);
+        let mut best: Option<((u8, u32), PathBuf)> = None;
+        for e in std::fs::read_dir(&folder).ok()?.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let lower = name.to_ascii_lowercase();
+            let Some(rest) = lower.strip_prefix(&stem.to_ascii_lowercase()) else { continue };
+            if !rest.ends_with(".png") || !(rest.starts_with('.')) {
+                continue;
+            }
+            let num = |key: &str| rest.split(key).nth(1).and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<u32>().ok());
+            // Lower rank is better: unplated target sizes >= 64, other target sizes >= 64, scales, then anything.
+            let rank = if let Some(t) = num("targetsize-") {
+                let unplated = rest.contains("altform-unplated") && !rest.contains("lightunplated");
+                if t >= 64 {
+                    (if unplated { 0 } else { 1 }, t)
+                } else {
+                    (4, u32::MAX - t)
+                }
+            } else if let Some(sc) = num("scale-") {
+                (2, u32::MAX - sc)
+            } else {
+                (3, 0)
+            };
+            if rest.contains("contrast-") {
+                continue;
+            }
+            if best.as_ref().is_none_or(|(r, _)| rank < *r) {
+                best = Some((rank, e.path()));
+            }
+        }
+        if let Some((_, p)) = best {
+            return Some(p);
+        }
+        if exact.is_file() {
+            return Some(exact);
+        }
+    }
+    None
 }
 
 /// "foo.png" -> "foo" (some .desktop files name the file, which the spec doesn't allow but apps do).
@@ -300,6 +363,32 @@ mod tests {
     fn touch(p: &Path) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"x").unwrap();
+    }
+
+    #[test]
+    fn store_logos_pick_the_best_variant() {
+        let d = temp_dir("appx");
+        std::fs::write(
+            d.join("AppxManifest.xml"),
+            r#"<Package><Properties><Logo>Assets\StoreLogo.png</Logo></Properties><Applications><Application><uap:VisualElements Square44x44Logo="Assets\AppList.png" /></Application></Applications></Package>"#,
+        )
+        .unwrap();
+        for f in ["AppList.scale-100.png", "AppList.scale-200.png", "AppList.targetsize-48.png", "AppList.targetsize-96_contrast-black.png", "StoreLogo.png"] {
+            touch(&d.join("Assets").join(f));
+        }
+        assert_eq!(appx_logo(&d).unwrap().file_name().unwrap(), "AppList.scale-200.png", "largest scale when no big target size");
+        touch(&d.join("Assets/AppList.targetsize-64.png"));
+        touch(&d.join("Assets/AppList.targetsize-256_altform-unplated.png"));
+        assert_eq!(appx_logo(&d).unwrap().file_name().unwrap(), "AppList.targetsize-256_altform-unplated.png");
+        let mut r = Record::new(SourceId::Store, "Pkg_1.0_x64__abc", "Pkg");
+        r.install_path = Some(d.clone());
+        assert!(matches!(source_of(&app(vec![r]), "windows"), Some(Source::File(_))));
+        // Only the package logo: used as it is.
+        std::fs::remove_dir_all(d.join("Assets")).unwrap();
+        touch(&d.join("Assets/StoreLogo.png"));
+        assert_eq!(appx_logo(&d).unwrap().file_name().unwrap(), "StoreLogo.png");
+        assert!(appx_logo(&d.join("nowhere")).is_none());
+        let _ = std::fs::remove_dir_all(d);
     }
 
     fn app(records: Vec<Record>) -> App {

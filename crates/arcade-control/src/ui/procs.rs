@@ -559,7 +559,8 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                     let g = &c.procs.groups[*gi];
                     paint_sel(ui, kit, rect, selected, r.hovered());
                     let tile = Rect::from_min_size(Pos2::new(rect.left() + 12.0, rect.center().y - 14.0), Vec2::splat(28.0));
-                    widgets::letter_tile(ui, tile, &g.name, 28.0);
+                    let icon = g.app.as_deref().and_then(|k| c.textures.get(ui.ctx(), &c.store.icons, k));
+                    widgets::app_tile(ui, tile, &g.name, 28.0, icon);
                     let mut tx = tile.right() + 10.0;
                     if g.pids.len() > 1 {
                         let icon = if c.procs.expanded.contains(&g.key) { "chevronDown" } else { "chevronRight" };
@@ -664,7 +665,8 @@ fn details(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         return;
     };
     let kind = if g.kind == GroupKind::App { "App" } else { "Background" };
-    super::apps::head(ui, kit, &g.name, &format!("{kind} · {} process{}", g.pids.len(), if g.pids.len() == 1 { "" } else { "es" }));
+    let icon = g.app.as_deref().and_then(|k| c.textures.get(ui.ctx(), &c.store.icons, k));
+    super::apps::head(ui, kit, &g.name, &format!("{kind} · {} process{}", g.pids.len(), if g.pids.len() == 1 { "" } else { "es" }), icon);
     ui.add_space(10.0);
     let hist: Vec<Point> = c.procs.hist.get(&g.key).map(|h| h.iter().copied().collect()).unwrap_or_default();
     let w = (ui.available_width() - 10.0) / 2.0;

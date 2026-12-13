@@ -5,6 +5,19 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Real app icons.** Apps show their own icons in the lists, details and running apps: the icon theme on Linux
+  (PNG or SVG), the program's icon or the Store package's logo on Windows, the bundle icon on macOS. They are
+  extracted once into a small cache and refreshed when an app changes; a letter tile stays where none is found.
+- **Aliases.** Give an app a short word in its details ("ff" for Firefox); typing it puts that app first, here and
+  in Arcade Find. Cleared in Settings next to what Control learned.
+- **Your apps in Arcade Find.** Control keeps a search snapshot of your installed apps (names, icons, aliases and
+  how much you use them), so Find lists them even while Control isn't running. Picking one opens it, shows it in
+  Control, or opens Control's uninstall review (which still asks first).
+- **A welcome card on first run, and What's new once after an update** to a new minor version, above the apps list.
+- **First-frame times in `--status` and `app.status`** (`firstFrameMs`: last, p95 and samples of the last 20 shows).
+
 ### Changed
 
 - **Control lives in the tray on Windows and Linux.** Closing the window keeps it running with its shortcuts held;

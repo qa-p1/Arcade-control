@@ -178,6 +178,11 @@ pub struct JobView {
     pub ended: Option<Instant>,
 }
 
+/// Up to three headlines of this version's CHANGELOG section, for the What's new card.
+pub fn whats_new() -> Vec<String> {
+    control_core::onboarding::whats_new(include_str!("../../../../CHANGELOG.md"), crate::VERSION)
+}
+
 /// Link events (`app.installed`, …) go out through this.
 pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -232,12 +237,28 @@ pub struct ControlUi {
     /// What `--status` reports about the window (the desktop tests read it).
     pub status: std::sync::Arc<std::sync::Mutex<serde_json::Value>>,
     pub ctx: Option<Context>,
+    /// App icon textures for this window.
+    pub textures: crate::icons::Textures,
+    /// PERF-3: shortcut-to-first-frame times of the last shows (kept across runs).
+    pub first_frames: control_core::perf::FirstFrames,
+    /// The welcome or What's new card showing above the apps list, if any.
+    pub card: Option<control_core::onboarding::Card>,
+    onboarding: control_core::onboarding::Onboarding,
 }
 
 impl ControlUi {
     pub fn new(store: Store, queue: Queue, job_events: Receiver<JobEvent>, ui_rx: Receiver<UiCmd>, emit: Option<Emit>) -> ControlUi {
         let activity = activity::Log::new(&store.dirs.activity());
         let _ = activity.prune(crate::now_ms());
+        let first_frames = control_core::files::load(&store.dirs.first_frames()).into_inner();
+        let mut onboarding: control_core::onboarding::Onboarding = control_core::files::load(&store.dirs.onboarding()).into_inner();
+        let mut card = onboarding.begin(crate::VERSION, store.used_before);
+        if card == Some(control_core::onboarding::Card::WhatsNew) && whats_new().is_empty() {
+            // Nothing to tell for this version: settle it quietly.
+            onboarding.dismiss(control_core::onboarding::Card::WhatsNew, crate::VERSION);
+            card = None;
+        }
+        let _ = control_core::files::save(&store.dirs.onboarding(), &onboarding);
         ControlUi {
             store,
             queue,
@@ -273,6 +294,18 @@ impl ControlUi {
             back_to_details: false,
             status: Default::default(),
             ctx: None,
+            textures: Default::default(),
+            first_frames,
+            card,
+            onboarding,
+        }
+    }
+
+    /// Closes the welcome or What's new card for good.
+    pub fn dismiss_card(&mut self) {
+        if let Some(c) = self.card.take() {
+            self.onboarding.dismiss(c, crate::VERSION);
+            let _ = control_core::files::save(&self.store.dirs.onboarding(), &self.onboarding);
         }
     }
 
@@ -283,6 +316,10 @@ impl ControlUi {
             UiCmd::Quit => {
                 self.quit = true;
                 self.close = true;
+                false
+            }
+            UiCmd::Used(key) => {
+                self.store.used(&key);
                 false
             }
             UiCmd::Restart => {
@@ -603,6 +640,21 @@ impl ControlUi {
     // ---- keys ------------------------------------------------------------
 
     fn keys(&mut self, ctx: &Context) {
+        // Typing an alias: Enter adds it, Escape cancels; nothing else takes keys meanwhile.
+        if let Some((key, draft)) = self.apps.alias_edit.clone() {
+            if take(ctx, false, false, Key::Escape) {
+                self.apps.alias_edit = None;
+            } else if take(ctx, false, false, Key::Enter) {
+                self.apps.alias_edit = None;
+                if !draft.trim().is_empty() {
+                    match self.store.add_alias(&key, &draft) {
+                        Ok(a) => self.toast(&format!("Type {a} to get this app first, here and in Arcade Find."), Tone::Ok),
+                        Err(e) => self.toast(&e, Tone::Warn),
+                    }
+                }
+            }
+            return;
+        }
         if take(ctx, true, false, Key::Enter) {
             self.grow_or_shrink(ctx);
         }
@@ -725,6 +777,11 @@ impl ControlUi {
             "jobs": self.running_jobs(),
             "lineOpen": self.page == Page::Logs && self.pages.logs_open,
             "tray": crate::resident::tray_state(),
+            "firstFrameMs": self.first_frames.json(),
+            "card": self.card.map(|c| match c {
+                control_core::onboarding::Card::Welcome => "welcome",
+                control_core::onboarding::Card::WhatsNew => "whats-new",
+            }),
             "shortcuts": {
                 "apps": {"accelerator": self.store.settings.shortcuts.apps, "problem": crate::resident::problem("apps")},
                 "processes": {"accelerator": self.store.settings.shortcuts.processes, "problem": crate::resident::problem("processes")},
@@ -823,6 +880,13 @@ impl ControlUi {
             Pane::Live => self.back_to_details = false,
             _ => {}
         }
+        // The alias editor belongs to the app it was opened on.
+        if let Some((k, _)) = &self.apps.alias_edit {
+            let here = self.page == Page::Installed && matches!(self.pane, Pane::Live | Pane::Details);
+            if !here || self.apps.selected_app(&self.store, self.sel).is_none_or(|a| &a.key != k) {
+                self.apps.alias_edit = None;
+            }
+        }
         self.keys(ctx);
         let kit = theme::kit_ctx(ctx);
         let visible_procs = self.page == Page::Processes;
@@ -862,7 +926,11 @@ impl ControlUi {
         }
         self.toasts.retain(|t| t.show(ctx, &kit));
         if let (Some(at), None) = (self.opened_at, self.first_paint) {
-            self.first_paint = Some(at.elapsed());
+            let took = at.elapsed();
+            self.first_paint = Some(took);
+            self.first_frames.record(took.as_millis().min(u128::from(u32::MAX)) as u32);
+            let (path, ff) = (self.store.dirs.first_frames(), self.first_frames.clone());
+            let _ = std::thread::Builder::new().name("control-perf".into()).spawn(move || control_core::files::save(&path, &ff));
             crate::motion::probe();
         }
         if !self.placed && self.first_paint.is_some() {
@@ -988,7 +1056,7 @@ impl ControlUi {
                 r.on_hover_text(if self.page == Page::Processes { "Switch to apps" } else { "Ctrl+H shows command-line tools and system packages" });
             }
         });
-        if !review && !self.pages.has_own_input(self.page) {
+        if !review && !self.pages.has_own_input(self.page) && self.apps.alias_edit.is_none() {
             r.request_focus();
         }
         if q != self.query {

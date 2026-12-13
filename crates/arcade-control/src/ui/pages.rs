@@ -2163,15 +2163,24 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             }
         });
         let mut forget = false;
+        let mut forget_aliases = false;
         let learned = !c.store.frecency.is_empty();
+        let aliased = !c.store.aliases.is_empty();
         kit.list(ui, |ui| {
             kit.row(ui, "Apps you use most come first", "In the apps popup, before you type. Kept on this computer only.", |ui| {
                 forget = kit.button_state(ui, "Clear", ButtonKind::Ghost, learned, false, true).on_hover_text("Forget which apps you use most").clicked();
+            });
+            kit.row(ui, "Aliases", "Short words you gave apps (in an app's details). Kept on this computer only.", |ui| {
+                forget_aliases = kit.button_state(ui, "Clear", ButtonKind::Ghost, aliased, false, true).on_hover_text("Remove every alias").clicked();
             });
         });
         if forget {
             c.store.clear_frecency();
             c.toast("Cleared. The apps popup is in A to Z order again.", Tone::Neutral);
+        }
+        if forget_aliases {
+            c.store.clear_aliases();
+            c.toast("Aliases cleared.", Tone::Neutral);
         }
         let s = &mut c.store.settings;
         kit.section_head(ui, "Shortcuts");

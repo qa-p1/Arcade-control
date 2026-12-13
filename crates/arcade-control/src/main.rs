@@ -141,7 +141,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Cmd::Status => status(),
-        Cmd::Invoke => code(arcade_link::oneshot::serve(&ControlHandler { ui: None, wake: None })),
+        Cmd::Invoke => code(arcade_link::oneshot::serve(&ControlHandler { ui: None, wake: None, status: None })),
         #[cfg(windows)]
         Cmd::Elevated(plan) => code(control_elevate::run::serve_elevated(&plan)),
         #[cfg(not(windows))]
@@ -300,7 +300,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     }
     let server = if link_on {
         let _ = link::write_document();
-        let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()) });
+        let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()), status: Some(ui_status.clone()) });
         Server::start(ServerConfig { app: PeerInfo { id: ID.into(), version: VERSION.into() }, locations: loc }, handler).ok().map(Arc::new)
     } else {
         drop(ui_tx);
@@ -350,6 +350,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                 u.close = false;
                 u.opened_at = Some(opened);
                 u.first_paint = None;
+                u.textures.clear();
                 u.trimmed = false;
                 u.placed = false;
                 u.raised = false;

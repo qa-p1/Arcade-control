@@ -10,6 +10,73 @@ use control_core::jobs::Executor;
 use control_core::plan::{Check, Step};
 use control_sources::ScanCx;
 
+/// Opens an app the way its system does: its launcher (a .desktop id, a shortcut, an executable), else its bundle or
+/// install path. The apps popup (Ctrl+O) and Arcade Find's `search.run` share it.
+pub fn launch_app(a: &control_core::model::App) -> std::io::Result<()> {
+    // Windows: an installed executable we know (an Arcade app's receipt) starts directly.
+    if cfg!(windows) {
+        if let Some(exe) =
+            a.records.iter().filter_map(|r| r.install_path.as_ref()).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && p.is_file())
+        {
+            return open::that_detached(exe);
+        }
+    }
+    match a.records.iter().find_map(|r| r.launcher.clone().filter(|l| !l.is_empty())) {
+        // A .desktop file, or a desktop id (Flatpak app id, Snap's `<snap>_<app>`, an Arcade app's id) on Linux.
+        Some(l) if l.ends_with(".desktop") || (cfg!(target_os = "linux") && !l.contains('/')) => {
+            // "/usr/share/applications/firefox.desktop" -> "firefox"; a bare id ("org.mozilla.firefox") as it is.
+            let id = if l.ends_with(".desktop") {
+                std::path::Path::new(&l).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+            } else {
+                l.clone()
+            };
+            let spawn = |program: &str, args: &[&str]| {
+                let mut c = arcade_link::process::command(program);
+                c.args(args);
+                arcade_link::childenv::sanitize(&mut c);
+                arcade_link::runtime::spawn_reaped(&mut c).map(drop)
+            };
+            let file = l.ends_with(".desktop").then_some(l.as_str());
+            spawn("gtk-launch", &[&id]).or_else(|e| file.map_or(Err(e), |f| spawn("gio", &["launch", f]).or_else(|_| open::that_detached(f))))
+        }
+        // A Store package family name: Explorer starts its app from the Apps folder (`<family>!<app id>`). Only a
+        // registered id goes there; Explorer opens a folder window for anything else.
+        Some(l) if cfg!(windows) && !l.contains(['\\', '/']) && !l.to_ascii_lowercase().ends_with(".exe") => {
+            let aumid = if l.contains('!') {
+                l.clone()
+            } else {
+                // The first app's Id from the package manifest ("App" for most).
+                let id = a
+                    .records
+                    .iter()
+                    .filter(|r| r.source == control_core::model::SourceId::Store)
+                    .find_map(|r| r.install_path.as_deref().and_then(appx_app_id))
+                    .ok_or_else(|| std::io::Error::other("no launcher"))?;
+                format!("{l}!{id}")
+            };
+            let mut c = arcade_link::process::command("explorer.exe");
+            c.arg(format!("shell:AppsFolder\\{aumid}"));
+            arcade_link::childenv::sanitize(&mut c);
+            arcade_link::runtime::spawn_reaped(&mut c).map(drop)
+        }
+        Some(l) => open::that_detached(&l),
+        None => match a.records.iter().find_map(|r| r.install_path.clone()) {
+            Some(p) => open::that_detached(p),
+            None => Err(std::io::Error::other("no launcher")),
+        },
+    }
+}
+
+/// The `Id` of the first `<Application>` in a Store package's manifest.
+fn appx_app_id(install: &std::path::Path) -> Option<String> {
+    let m = std::fs::read_to_string(install.join("AppxManifest.xml")).ok()?;
+    let at = m.find("<Application ")?;
+    let rest = &m[at..];
+    let id = rest.find(" Id=\"")? + 5;
+    let end = rest[id..].find('"')?;
+    Some(rest[id..id + end].to_string()).filter(|s| !s.is_empty())
+}
+
 pub struct Exec {
     pub cx: Arc<ScanCx>,
 }

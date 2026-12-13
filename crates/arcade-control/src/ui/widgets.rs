@@ -23,6 +23,17 @@ pub fn letter_tile(ui: &Ui, rect: Rect, name: &str, px: f32) {
     ui.painter().text(r.center(), Align2::CENTER_CENTER, letter, font_weight(px * 0.42, 600), Color32::WHITE);
 }
 
+/// The app's real icon when there is one, else its letter tile.
+pub fn app_tile(ui: &Ui, rect: Rect, name: &str, px: f32, icon: Option<egui::TextureId>) {
+    match icon {
+        Some(id) => {
+            let r = Rect::from_center_size(rect.center(), Vec2::splat(px));
+            ui.painter().image(id, r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        }
+        None => letter_tile(ui, rect, name, px),
+    }
+}
+
 /// Formats compact shortcut notation (`^U`, `⌃⇧U`, `↵`, `⌦`) for the host OS.
 pub fn key_label(s: &str) -> String {
     if cfg!(target_os = "macos") {
@@ -84,6 +95,8 @@ pub struct Row<'a> {
     pub selected: bool,
     pub marked: bool,
     pub progress: Option<f32>,
+    /// The app's real icon (else the letter tile).
+    pub icon: Option<egui::TextureId>,
 }
 
 pub fn row(ui: &mut Ui, kit: &Kit, r: &Row<'_>, height: f32) -> Response {
@@ -102,7 +115,7 @@ pub fn row(ui: &mut Ui, kit: &Kit, r: &Row<'_>, height: f32) -> Response {
         painter.rect(tile, radius::TILE_SM + 1.0, colour(p.accent), Stroke::NONE, StrokeKind::Inside);
         painter.text(tile.center(), Align2::CENTER_CENTER, "✓", font_weight(16.0, 600), colour(p.accent_text));
     } else {
-        letter_tile(ui, tile, r.title, 32.0);
+        app_tile(ui, tile, r.title, 32.0, r.icon);
     }
     let tx = tile.right() + 10.0;
     let right_w = 170.0;

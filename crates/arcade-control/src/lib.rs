@@ -5,6 +5,7 @@ pub mod exec;
 pub mod handoff;
 pub mod history;
 pub mod hotkey;
+pub mod icons;
 pub mod installer;
 pub mod link;
 pub mod motion;
