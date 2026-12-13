@@ -73,7 +73,23 @@ fn run(item: Item) {
 
 /// A global shortcut fired.
 fn fire(popup: Popup) {
+    shortcut_fired(popup);
     run(if popup == Popup::Apps { Item::Apps } else { Item::Processes });
+}
+
+type OnShortcut = Box<dyn Fn(&str) + Send + Sync>;
+static ON_SHORTCUT: OnceLock<OnShortcut> = OnceLock::new();
+
+/// Called with the shortcut's id ("apps", "processes") each time one fires: Link's `shortcut.used` (LINK-5).
+pub fn on_shortcut(f: impl Fn(&str) + Send + Sync + 'static) {
+    let _ = ON_SHORTCUT.set(Box::new(f));
+}
+
+/// A shortcut fired: one of ours, or the desktop's bind running `--toggle`.
+pub fn shortcut_fired(popup: Popup) {
+    if let Some(f) = ON_SHORTCUT.get() {
+        f(if popup == Popup::Apps { "apps" } else { "processes" });
+    }
 }
 
 /// Starts the tray and the shortcuts. Call once, from the window process.

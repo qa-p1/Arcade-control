@@ -160,6 +160,7 @@ pub fn document() -> arcade_link::manifest::ManifestDocument {
                 event("app.installed", "An app was installed"),
                 event("app.removed", "An app was removed"),
                 event("app.updated", "An app was updated"),
+                arcade_link::manifest::EventInfo::shortcut_used(crate::NAME),
             ],
             menu: menu_items(),
             docs: Some(Docs { version: crate::VERSION.into() }),

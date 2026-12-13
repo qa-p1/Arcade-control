@@ -118,10 +118,12 @@ pub fn row(ui: &mut Ui, kit: &Kit, r: &Row<'_>, height: f32) -> Response {
         app_tile(ui, tile, r.title, 32.0, r.icon);
     }
     let tx = tile.right() + 10.0;
-    let right_w = 170.0;
+    // UI-7: list text is at least 14 px (the kit's overlay 15 and overlay-sub 14), secondary lines included.
+    let (main_px, sub_px) = (arcade_link::design::text::OVERLAY.size, arcade_link::design::text::OVERLAY_SUB.size);
+    let right_w = 190.0;
     let text_w = (rect.right() - right_w - tx - 8.0).max(40.0);
-    let title = fit(ui, r.title, 13.0, text_w);
-    let tr = text(ui, Pos2::new(tx, rect.center().y - 9.0), Align2::LEFT_CENTER, &title, 13.0, 500, colour(p.text));
+    let title = fit(ui, r.title, main_px, text_w);
+    let tr = text(ui, Pos2::new(tx, rect.center().y - 10.0), Align2::LEFT_CENTER, &title, main_px, 500, colour(p.text));
     if let Some((b, tone)) = r.badge {
         let (fg, bg) = kit.tones(tone);
         let g = ui.fonts_mut(|f| f.layout_no_wrap(b.to_string(), font_weight(11.5, 500), fg));
@@ -129,21 +131,21 @@ pub fn row(ui: &mut Ui, kit: &Kit, r: &Row<'_>, height: f32) -> Response {
         ui.painter().rect_filled(br, radius::PILL, bg);
         ui.painter().galley(Pos2::new(br.left() + 6.0, br.center().y - g.size().y / 2.0), g, fg);
     }
-    let sub = fit(ui, r.subtitle, 12.0, text_w);
-    text(ui, Pos2::new(tx, rect.center().y + 9.0), Align2::LEFT_CENTER, &sub, 12.0, 400, colour(p.muted));
+    let sub = fit(ui, r.subtitle, sub_px, text_w);
+    text(ui, Pos2::new(tx, rect.center().y + 10.0), Align2::LEFT_CENTER, &sub, sub_px, 400, colour(p.muted));
     let rx = rect.right() - 10.0;
     if let Some((dot, label)) = r.chip {
-        let g = text(ui, Pos2::new(rx, rect.center().y - 9.0), Align2::RIGHT_CENTER, label, 11.5, 500, colour(p.muted));
+        let g = text(ui, Pos2::new(rx, rect.center().y - 10.0), Align2::RIGHT_CENTER, label, sub_px, 500, colour(p.muted));
         ui.painter().circle_filled(Pos2::new(g.left() - 7.0, g.center().y), 3.0, dot);
     }
-    let rr = text(ui, Pos2::new(rx, rect.center().y + 9.0), Align2::RIGHT_CENTER, &r.right, 12.0, 400, colour(p.muted));
+    let rr = text(ui, Pos2::new(rx, rect.center().y + 10.0), Align2::RIGHT_CENTER, &r.right, sub_px, 400, colour(p.muted));
     let mut lx = rr.left();
     if r.running {
         ui.painter().circle_filled(Pos2::new(lx - 7.0, rr.center().y), 3.0, colour(p.ok));
         lx -= 12.0;
     }
     if let Some((pre, c)) = &r.right_prefix {
-        text(ui, Pos2::new(lx - 2.0, rr.center().y), Align2::RIGHT_CENTER, pre, 12.0, 500, *c);
+        text(ui, Pos2::new(lx - 2.0, rr.center().y), Align2::RIGHT_CENTER, pre, sub_px, 500, *c);
     }
     if let Some(f) = r.progress {
         let bar = Rect::from_min_size(Pos2::new(left, rect.bottom() - 4.0), Vec2::new(rect.width() - 24.0, 3.0));

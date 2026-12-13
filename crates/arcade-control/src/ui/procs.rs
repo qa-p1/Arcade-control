@@ -546,9 +546,12 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                 } else {
                     34.0
                 }
+            } else if matches!(c.procs.rows[i], RowRef::Group(_)) {
+                arcade_link::design::size::ROW_OVERLAY_2
             } else {
-                46.0
+                44.0
             };
+            let (main_px, sub_px) = (arcade_link::design::text::OVERLAY.size, arcade_link::design::text::OVERLAY_SUB.size);
             let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
             match &c.procs.rows[i] {
                 RowRef::Caption(t) => {
@@ -567,7 +570,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                         kit.paint_icon_sized(ui, icon, Pos2::new(tx + 6.0, rect.center().y - 8.0), 12.0, colour(p.muted));
                         tx += 16.0;
                     }
-                    widgets::text(ui, Pos2::new(tx, rect.center().y - 8.0), Align2::LEFT_CENTER, &g.name, 13.0, 500, colour(p.text));
+                    widgets::text(ui, Pos2::new(tx, rect.center().y - 10.0), Align2::LEFT_CENTER, &g.name, main_px, 500, colour(p.text));
                     let mut sub = match g.pids.as_slice() {
                         [one] => match c.procs.proc(*one) {
                             Some(pr) if !pr.name.eq_ignore_ascii_case(&g.name) => format!("{} · PID {one}", pr.name),
@@ -583,10 +586,10 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                     }
                     widgets::text(
                         ui,
-                        Pos2::new(tile.right() + 10.0, rect.center().y + 9.0),
+                        Pos2::new(tile.right() + 10.0, rect.center().y + 10.0),
                         Align2::LEFT_CENTER,
                         &sub,
-                        11.5,
+                        sub_px,
                         400,
                         colour(if g.orphans.is_empty() { p.muted } else { kit.ink.warn }),
                     );
@@ -600,7 +603,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                             Pos2::new(rect.right() - 10.0 - k as f32 * colw, rect.center().y),
                             Align2::RIGHT_CENTER,
                             v,
-                            12.5,
+                            sub_px,
                             400,
                             colour(p.text),
                         );
@@ -614,7 +617,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                             Pos2::new(rect.left() + 52.0, rect.center().y),
                             Align2::LEFT_CENTER,
                             &format!("{}  ·  {}", pr.name, pr.pid),
-                            12.5,
+                            sub_px,
                             400,
                             colour(p.muted),
                         );
@@ -628,7 +631,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                                 Pos2::new(rect.right() - 10.0 - k as f32 * colw, rect.center().y),
                                 Align2::RIGHT_CENTER,
                                 v,
-                                12.0,
+                                sub_px,
                                 400,
                                 colour(p.muted),
                             );

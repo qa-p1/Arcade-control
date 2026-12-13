@@ -17,9 +17,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Control, or opens Control's uninstall review (which still asks first).
 - **A welcome card on first run, and What's new once after an update** to a new minor version, above the apps list.
 - **First-frame times in `--status` and `app.status`** (`firstFrameMs`: last, p95 and samples of the last 20 shows).
+- **`shortcut.used`** goes out on Link each time the Apps or Processes shortcut fires, so Tools can show which
+  shortcuts you use.
 
 ### Changed
 
+- **Larger list text.** App and process rows use 15 px titles and 14 px secondary lines (UI-7).
 - **Control lives in the tray on Windows and Linux.** Closing the window keeps it running with its shortcuts held;
   quit from the tray menu (Open, Apps, Running apps, Settings, Troubleshooting, Quit). When Arcade Tools hosts tray
   entries, Control's appear in Tools' menu instead of a second icon. "Start at login" (on by default) replaces Keep

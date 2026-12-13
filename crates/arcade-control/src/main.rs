@@ -290,6 +290,10 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                 return Ok(answer);
             }
             let c = if args == [OPEN_FULL] { UiCmd::Open } else { link::window_command(&args)? };
+            // `--toggle` is what the desktop's shortcut runs (Hyprland, other Wayland desktops, Start menu keys).
+            if let UiCmd::Toggle(p) = &c {
+                arcade_control::resident::shortcut_fired(*p);
+            }
             tx.lock().map_err(|_| "ui".to_string())?.send(c).map_err(|_| "the window closed".to_string())?;
             wake();
             Ok(serde_json::Value::Null)
@@ -306,6 +310,9 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         drop(ui_tx);
         None
     };
+    if let Some(s) = server.clone() {
+        resident::on_shortcut(move |id| s.publish_shortcut_used(id));
+    }
     let emit: Option<arcade_control::ui::Emit> =
         server.clone().map(|s| Arc::new(move |e: &str, d: serde_json::Value| s.publish_event(e, d)) as arcade_control::ui::Emit);
     let (queue, job_events) = control_core::jobs::Queue::start(Arc::new(arcade_control::exec::Exec { cx: store.cx.clone() }), wake.clone());
