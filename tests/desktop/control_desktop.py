@@ -10,8 +10,8 @@ keeper running as it does after login:
   * the popup rule: it stays open when the pointer leaves it and when another window takes the focus (UI-1);
   * the Escape ladder (UI-2), every step read back from --status: review → details → list → clear search → close,
     and full app → popup → close; Ctrl+Enter grows and shrinks the same window keeping the search;
-  * on demand: once the window is closed and no job runs, the process stays warm for a short grace and then exits
-    (SPEC §9; the grace is 60 s, shortened here with ARCADE_CONTROL_WARM_SECS).
+  * resident on Linux (1.2): closing the window keeps Control running in the tray with its shortcuts held, past the
+    on-demand grace (shortened here with ARCADE_CONTROL_WARM_SECS); `--quit` (the tray's Quit) ends it.
 Exit 0 when every check passes, 1 otherwise. It runs in CI through Link's desktop-e2e workflow.
 """
 import json
@@ -105,6 +105,16 @@ def closed_but_warm(timeout=WARM - 1):
     return s.get("running") is True and (s.get("ui") or {}).get("visible") is False
 
 
+def closed_and_resident(timeout=WARM + 2):
+    """The window is gone and Control stays in the tray: still answering, hidden."""
+    try:
+        d.wait(lambda: window() is None, timeout, "the window to close")
+    except Exception:
+        return False
+    s = status()
+    return s.get("running") is True and (s.get("ui") or {}).get("visible") is False
+
+
 def closed_and_exited(timeout=WARM + 8):
     try:
         d.wait(lambda: window() is None and status().get("running") is False, timeout, "Control to exit")
@@ -182,13 +192,15 @@ try:
     check("Escape: clears the search", ui().get("query") == "" and ui().get("visible") is True, ui())
     key("", "Escape", 0.1)
     check("Escape on the empty popup closes it and Control stays warm", closed_but_warm())
-    check("after the warm grace Control exits", closed_and_exited())
+    time.sleep(WARM + 2)
+    s = status()
+    check("past the on-demand grace Control stays in the tray", s.get("running") is True and (s.get("ui") or {}).get("visible") is False, s)
 
     # --- the shortcut again closes it (UI-1) ----------------------------------------------------------------------
     start("--toggle", "apps")
     wait_ui(lambda u: u.get("visible"), "apps popup again")
     run("--toggle", "apps")
-    check("the shortcut again closes the popup", closed_and_exited())
+    check("the shortcut again closes the popup", closed_and_resident())
 
     # --- processes popup (the bound key runs in the compositor's environment, not this profile: --toggle here) ---
     start("--toggle", "processes")
@@ -200,7 +212,7 @@ try:
     key("", "Escape")
     check("Escape: full app → popup", ui().get("shape") in ("apps", "processes") and ui().get("visible") is True, ui())
     key("", "Escape")
-    check("Escape on the empty processes popup closes it", closed_and_exited())
+    check("Escape on the empty processes popup closes it", closed_and_resident())
 
     # --- the full app from the launcher ----------------------------------------------------------------------------
     start()
@@ -233,7 +245,10 @@ try:
     key("", "Escape")
     check("Escape: full app → apps popup", ui().get("shape") == "apps", ui())
     key("", "Escape")
-    check("Escape closes it and Control exits", closed_and_exited())
+    check("Escape closes it and Control stays in the tray", closed_and_resident())
+    # Quit (the tray menu's Quit, or --quit) ends it.
+    run("--quit")
+    check("Quit ends Control", closed_and_exited())
     foot.kill()
 finally:
     for p in (keeper,):

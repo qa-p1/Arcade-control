@@ -320,11 +320,13 @@ mod win {
 #[cfg(target_os = "macos")]
 mod mac {
     use std::path::Path;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
+
+    use arcade_link::process::command;
 
     /// The bundle's icon (`CFBundleIconFile`, else `AppIcon`) as a PNG at most `PX` wide, by `sips`.
     pub fn convert(bundle: &Path, out: &Path) -> bool {
-        let named = Command::new("/usr/bin/defaults")
+        let named = command("/usr/bin/defaults")
             .arg("read")
             .arg(bundle.join("Contents/Info"))
             .arg("CFBundleIconFile")
@@ -343,7 +345,7 @@ mod mac {
             return false;
         }
         let tmp = out.with_extension("tmp.png");
-        let ok = Command::new("/usr/bin/sips")
+        let ok = command("/usr/bin/sips")
             .args(["-s", "format", "png", "-Z", &super::PX.to_string()])
             .arg(&icns)
             .arg("--out")

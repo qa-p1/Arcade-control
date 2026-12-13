@@ -30,6 +30,7 @@ install -m755 "$BIN" "$APPDIR/usr/bin/arcade-control"
 install -m644 packaging/linux/dev.arcade.Control.desktop "$APPDIR/usr/share/applications/dev.arcade.Control.desktop"
 cp packaging/linux/dev.arcade.Control.desktop "$APPDIR/dev.arcade.Control.desktop"
 cp assets/app-icon/icon.svg "$ICONS/scalable/apps/dev.arcade.Control.svg"
+install -Dm644 packaging/linux/dev.arcade.Control-symbolic.svg "$ICONS/symbolic/apps/dev.arcade.Control-symbolic.svg"
 for px in 16 32 64 128 256 512; do
   mkdir -p "$ICONS/${px}x${px}/apps"
   cp "assets/app-icon/png/$px.png" "$ICONS/${px}x${px}/apps/dev.arcade.Control.png"

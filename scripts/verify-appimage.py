@@ -51,14 +51,14 @@ def main():
         assert not source.exists(), "the downloaded file was not removed"
         assert installed.read_bytes() == artifact.read_bytes()
         integ = receipt["integration"]
-        assert not integ.get("autostart"), "Control is on demand: nothing starts at login by default"
+        assert not integ.get("autostart"), "the installer writes no autostart entry; Control adds its own on first run"
         paths = [installed, Path(integ["desktopEntry"]), Path(integ["cli"]), *map(Path, integ["icons"]),
                  root / "arcade/installs/arcade.control.json"]
         assert all(p.exists() and p.is_relative_to(root) for p in paths), [str(p) for p in paths if not p.exists()]
         assert installed.stat().st_mode & 0o777 == 0o755
         assert paths[-1].stat().st_mode & 0o777 == 0o600
         desktop = Path(integ["desktopEntry"]).read_text()
-        for line in ("StartupWMClass=dev.arcade.Control", "Categories=System;", "Keywords=uninstall;", "X-Arcade-Lifetime=on-demand"):
+        for line in ("StartupWMClass=dev.arcade.Control", "Categories=System;", "Keywords=uninstall;"):
             assert line in desktop, line
         timer = root / "config/systemd/user/arcade-control-updates.timer"
         assert timer.exists(), "the daily update check was not set up"
