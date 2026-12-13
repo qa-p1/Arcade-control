@@ -67,7 +67,8 @@ def main():
         link_manifest = root / "arcade/apps/arcade.control.json"
         written = json.loads(link_manifest.read_text())
         assert written["executable"] == str(installed) and written["install"] == "appimage", written
-        assert [e["id"] for e in written["events"]] == ["app.installed", "app.removed", "app.updated"]
+        events = sorted(e["id"] for e in written["events"])
+        assert events == ["app.installed", "app.removed", "app.updated", "shortcut.used"], events
         status = run(installed, "--integration-status")
         assert all(e["exists"] for e in status["entries"])
         manifest = run(installed, "--arcade-manifest")
