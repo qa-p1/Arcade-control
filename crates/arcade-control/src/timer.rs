@@ -44,6 +44,12 @@ fn exe() -> String {
     EXE.get().cloned().unwrap_or_else(arcade_link::manifest::current_executable)
 }
 
+/// A build run from a cargo `target` directory. It never registers login items, timers or scheduled tasks, so trying
+/// a development build can't point the system at an executable that `cargo clean` deletes.
+fn dev_build() -> bool {
+    exe().contains(&format!("{0}target{0}", std::path::MAIN_SEPARATOR))
+}
+
 fn run(prog: &str, args: &[&str]) -> Result<(), String> {
     let o = arcade_link::process::command(prog).args(args).output().map_err(|e| format!("{prog}: {e}"))?;
     if o.status.success() {
@@ -169,6 +175,9 @@ pub fn files(p: &Paths, os: &str, keeper: bool) -> Vec<(PathBuf, String)> {
 }
 
 pub fn install(p: &Paths, settings: &control_core::settings::Settings) -> Result<(), String> {
+    if dev_build() {
+        return Ok(());
+    }
     let update_check = settings.update_check;
     let os = control_core::settings::current_os();
     // Linux: the login entry starts Control in the tray (Start at login). macOS: the keeper where hotkeys need one.
@@ -259,7 +268,7 @@ fn set_run_entry(on: bool) -> Result<(), String> {
 /// cargo `target` directory) never register themselves.
 pub fn ensure_login(settings: &control_core::settings::Settings) {
     let exe = exe();
-    if !settings.start_at_login || exe.contains(&format!("{0}target{0}", std::path::MAIN_SEPARATOR)) {
+    if !settings.start_at_login || dev_build() {
         return;
     }
     match control_core::settings::current_os() {

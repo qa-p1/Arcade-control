@@ -25,7 +25,7 @@ control-monitor = { path = "crates/control-monitor" }
 control-system = { path = "crates/control-system" }
 control-storage = { path = "crates/control-storage" }
 control-elevate = { path = "crates/control-elevate" }
-arcade-link = { git = "https://github.com/qa-p1/Arcade-Link", rev = "f8eb317b6b7419cd559ec6ccb01a609bbd9abae5" }
+arcade-link = { git = "https://github.com/qa-p1/Arcade-Link", rev = "345f6dded6fd42984c82916bc30317c860199170" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libc = "0.2"

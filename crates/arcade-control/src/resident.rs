@@ -495,7 +495,7 @@ mod imp {
             let _ = reload_tx.send(());
         });
         let mut bound: Vec<hotkey::hyprland::Binding> = Vec::new();
-        let mut apply = |sc: &Shortcuts, bound: &mut Vec<hotkey::hyprland::Binding>| {
+        let apply = |sc: &Shortcuts, bound: &mut Vec<hotkey::hyprland::Binding>| {
             for b in bound.drain(..) {
                 b.remove();
             }
