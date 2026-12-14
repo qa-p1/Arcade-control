@@ -2188,7 +2188,9 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             let os = control_core::settings::current_os();
             let d = control_core::settings::Shortcuts::defaults(os);
             let current = s.shortcuts.clone();
-            let apps_desc = crate::resident::problem("apps").unwrap_or_else(|| "Opens Control on your apps".into());
+            // A cleared key (another app took it, SPEC 8.5) says so instead of describing a key that isn't there.
+            let cleared = |key: &str| key.trim().is_empty().then(|| CLEARED.to_string());
+            let apps_desc = cleared(&s.shortcuts.apps).or_else(|| crate::resident::problem("apps")).unwrap_or_else(|| "Opens Control on your apps".into());
             let spec =
                 arcade_link::design::egui::components::ShortcutSpec { title: "Apps popup", description: &apps_desc, default: &d.apps, allow_clear: false };
             if c.pages.settings.recorder.row_checked(ui, kit, &spec, &mut s.shortcuts.apps, |a| crate::hotkey::conflict("apps", a, &current)) {
@@ -2196,7 +2198,9 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 rebind = true;
                 timer = Some(());
             }
-            let procs_desc = crate::resident::problem("processes").unwrap_or_else(|| "Opens Control on running processes".into());
+            let procs_desc = cleared(&s.shortcuts.processes)
+                .or_else(|| crate::resident::problem("processes"))
+                .unwrap_or_else(|| "Opens Control on running processes".into());
             let spec = arcade_link::design::egui::components::ShortcutSpec {
                 title: "Processes popup",
                 description: &procs_desc,
@@ -2356,6 +2360,9 @@ fn release_from_peer(taken: arcade_link::hotkeys::Conflict) {
         });
     }
 }
+
+/// A shortcut row's description when its key is empty.
+const CLEARED: &str = "No shortcut. Another app took it or it was cleared: record one to use it from anywhere.";
 
 #[cfg(test)]
 mod log_time_tests {

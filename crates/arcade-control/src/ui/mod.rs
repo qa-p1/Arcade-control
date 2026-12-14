@@ -644,6 +644,11 @@ impl ControlUi {
     // ---- keys ------------------------------------------------------------
 
     fn keys(&mut self, ctx: &Context) {
+        // A shortcut recorder that is listening owns every key: Escape cancels it (not Back), and a chord that is
+        // also one of Control's own keys (Ctrl+1, Ctrl+Enter) is recorded instead of run.
+        if self.pages.settings.recorder.recording || self.pages.settings.recorder_processes.recording {
+            return;
+        }
         // Typing an alias: Enter adds it, Escape cancels; nothing else takes keys meanwhile.
         if let Some((key, draft)) = self.apps.alias_edit.clone() {
             if take(ctx, false, false, Key::Escape) {

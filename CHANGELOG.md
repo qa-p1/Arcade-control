@@ -38,6 +38,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   clears it (Link refused the empty shortcut it sends), Control registers a shortcut it took again once the other app
   lets go, and an open Settings window shows the change. "How the shortcuts work" no longer starts with "and" when
   one shortcut is empty.
+- **A cleared shortcut says so.** Settings explains "No shortcut. Another app took it or it was cleared" on the
+  row, and the welcome card no longer starts a line with " opens your apps" when the Apps key is empty.
+- **Escape cancels a shortcut you're recording** instead of leaving Settings.
 - **The Apps and Processes shortcuts work on Windows.** They relied on Start-menu shortcut keys that were never set,
   so nothing fired. Control now registers them itself and re-registers at once when you change them; a shortcut
   another program holds shows why in Settings.

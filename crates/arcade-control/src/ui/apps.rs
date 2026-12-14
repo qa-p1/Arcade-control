@@ -359,7 +359,7 @@ fn card(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             "Welcome to Arcade Control".into(),
             vec![
                 "Type to find any app you have, or one to install.".into(),
-                format!("{} opens your apps and {} what's running, from anywhere.", shown(&s.apps), shown(&s.processes)),
+                shortcuts_line(&shown(&s.apps), &shown(&s.processes)),
                 if crate::resident::SUPPORTED {
                     "Closing the window keeps Control in the tray; quit from its menu.".into()
                 } else {
@@ -1296,5 +1296,29 @@ mod update_tests {
         let ids: Vec<String> = ordered(&ups, "").iter().map(|u| u.id.clone()).collect();
         assert_eq!(ids, ["a", "z", "b"]);
         assert_eq!(ordered(&ups, "Z").len(), 1);
+    }
+}
+
+/// The welcome card's shortcut line. A cleared shortcut (another app took it, SPEC 8.5) has no key to name.
+fn shortcuts_line(apps: &str, processes: &str) -> String {
+    match (apps.is_empty(), processes.is_empty()) {
+        (false, false) => format!("{apps} opens your apps and {processes} what's running, from anywhere."),
+        (false, true) => format!("{apps} opens your apps from anywhere; pick a key for what's running in Settings."),
+        (true, false) => format!("{processes} shows what's running from anywhere; pick a key for your apps in Settings."),
+        (true, true) => "Pick keys in Settings to open your apps and what's running from anywhere.".into(),
+    }
+}
+
+#[cfg(test)]
+mod welcome_tests {
+    use super::shortcuts_line;
+
+    #[test]
+    fn a_cleared_shortcut_is_not_named() {
+        assert_eq!(shortcuts_line("Super+U", "Shift+Super+U"), "Super+U opens your apps and Shift+Super+U what's running, from anywhere.");
+        assert!(!shortcuts_line("", "Shift+Super+U").starts_with(' '));
+        assert!(shortcuts_line("", "Shift+Super+U").contains("pick a key for your apps"));
+        assert!(shortcuts_line("Super+U", "").contains("pick a key for what's running"));
+        assert!(!shortcuts_line("", "").contains("  "));
     }
 }
