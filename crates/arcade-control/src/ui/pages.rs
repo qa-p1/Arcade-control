@@ -2330,6 +2330,10 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     }
     if rebind {
         crate::resident::set_shortcuts(&c.store.settings.shortcuts);
+        // The manifest lists the keys: Tools shows them and other apps check new shortcuts against them.
+        let _ = std::thread::Builder::new().name("control-manifest".into()).spawn(|| {
+            let _ = crate::link::write_document();
+        });
     }
     if timer.is_some() {
         let s = c.store.settings.clone();

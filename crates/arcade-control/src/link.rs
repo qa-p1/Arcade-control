@@ -84,13 +84,12 @@ pub fn manifest() -> Manifest {
     // On demand: a peer's interactive action starts a windowless instance that
     // serves Link and opens the window it asks for (the keeper has no endpoint).
     m.launch.background = vec!["--serve".into()];
-    // The user's current keys (Tools shows and edits them); ids match docs/user/shortcuts.json.
+    // The user's current keys (Tools shows and edits them); ids match docs/user/shortcuts.json. A cleared one is
+    // listed with an empty accelerator (SPEC 8.5), so Tools keeps its row and can bind it again.
     let settings = crate::settings();
-    let norm = |k: &str| arcade_link::accelerator::normalize(k).unwrap_or_else(|_| k.trim().into());
+    let norm = |k: &str| if k.trim().is_empty() { String::new() } else { arcade_link::accelerator::normalize(k).unwrap_or_else(|_| k.trim().into()) };
     for (id, key) in [("apps", &settings.shortcuts.apps), ("processes", &settings.shortcuts.processes)] {
-        if !key.trim().is_empty() {
-            m.shortcuts.push(arcade_link::manifest::Shortcut { id: id.into(), accelerator: norm(key) });
-        }
+        m.shortcuts.push(arcade_link::manifest::Shortcut { id: id.into(), accelerator: norm(key) });
     }
     m.settings.link_enabled = settings.link_enabled;
     m

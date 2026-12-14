@@ -31,6 +31,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Tools and other apps see a shortcut changed in Control's Settings at once.** Control now rewrites its
+  manifest when you change a shortcut there (it did only from Tools or at the next start), and a cleared shortcut
+  stays listed with no keys, so Tools still offers to set it.
 - **"Take it from Control" and "Take it from <App>" finish the job.** Another app taking Control's shortcut now
   clears it (Link refused the empty shortcut it sends), Control registers a shortcut it took again once the other app
   lets go, and an open Settings window shows the change. "How the shortcuts work" no longer starts with "and" when
