@@ -20,9 +20,9 @@ where your system supports them.
 **Does it edit my config files?** No. Hyprland binds and window rules are applied at run time and re-applied when you
 reload your config; your shell profile, desktop and compositor configuration are never written.
 
-**Why doesn't Control have its own tray icon?** It runs on demand, so it keeps no icon of its own (Keep ready only
-keeps it waiting in memory, out of sight). When
-Arcade Tools hosts the Arcade tray icon, Control has the standard submenu there (Open, Settings, Restart, Quit). See
+**Where is Control's tray icon?** On Windows and Linux Control lives in the tray: closing the window keeps it there
+with its shortcuts held, and Quit is in its tray menu. When Arcade Tools hosts the Arcade tray icon, Control's menu
+is a submenu there instead of a second icon. On macOS Control runs on demand and has no icon of its own. See
 [Works with other Arcade apps](with-other-apps.md).
 
 **Can I use Control without Arcade Tools?** Yes. Control installs, updates its shortcuts and checks for updates on its

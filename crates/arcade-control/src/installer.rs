@@ -62,6 +62,7 @@ fn finish_desktop_metadata(receipt: &Receipt) -> io::Result<()> {
         if line.starts_with('[') {
             section = line;
         }
+        // X-Arcade-Lifetime is dropped: older installs declared on-demand; Control is tray-resident on Linux now.
         if section == "[Desktop Entry]" && ["Comment=", "Keywords=", "StartupWMClass=", "Categories=", "X-Arcade-Lifetime="].iter().any(|k| line.starts_with(k))
         {
             continue;
@@ -70,7 +71,7 @@ fn finish_desktop_metadata(receipt: &Receipt) -> io::Result<()> {
         out.push('\n');
         if section == "[Desktop Entry]" && line == format!("Name={}", crate::NAME) {
             out += &format!(
-                "Comment=Apps, processes, startup, storage and logs in one place\nKeywords=uninstall;install;update;task manager;processes;startup;services;disk;storage;cleanup;system;\nCategories=System;PackageManager;Monitor;\nX-Arcade-Lifetime=on-demand\nStartupWMClass={}\n",
+                "Comment=Apps, processes, startup, storage and logs in one place\nKeywords=uninstall;install;update;task manager;processes;startup;services;disk;storage;cleanup;system;\nCategories=System;PackageManager;Monitor;\nStartupWMClass={}\n",
                 crate::DESKTOP_ID
             );
         }
@@ -192,7 +193,7 @@ fn after_install(r: &Receipt) {
     if let Err(e) = arcade_link::manifest::write_document(&arcade_link::Locations::discover(), &doc) {
         eprintln!("arcade-control: Couldn't write the Arcade Link manifest: {e}");
     }
-    let s: control_core::settings::Settings = control_core::files::load(&crate::dirs().settings()).into_inner();
+    let s = crate::settings();
     if let Err(e) = crate::timer::install(&crate::timer::Paths::system(), &s) {
         eprintln!("arcade-control: {e}");
     }

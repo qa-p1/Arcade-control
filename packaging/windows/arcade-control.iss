@@ -13,7 +13,7 @@
 #define ARCADE_CLI "arcade-control"
 #define ARCADE_INSTALLER_ID "{{F06A8EC6-306A-41E9-9857-BA1AC9C223D5}"
 #define ARCADE_HOMEPAGE "https://github.com/qa-p1/Arcade-control/tree/main/docs/user"
-; On demand (SPEC §8): nothing starts at login unless the user ticks it.
+; The installer adds no login item; Control registers its own (Settings > Start at login) when it first runs.
 #define ARCADE_START_AT_LOGIN_DEFAULT 0
 #define ARCADE_CUSTOM_EVENTS
 #include "arcade.iss"
@@ -40,8 +40,8 @@ Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\docs\user\*"; DestDir: "{app}\docs\user"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-; Their hotkeys (Link's shortcut registry defaults, changed in Settings) are set by `--repair` below;
-; Explorer runs a Start-menu shortcut's hotkey with no Control process running.
+; They carry no hotkeys: Control stays in the tray and holds them itself (RegisterHotKey). `--repair`
+; below clears any hotkey an earlier version set here, since Explorer would hold the same chord.
 Name: "{userprograms}\Arcade Control\Arcade Control Apps"; Filename: "{app}\arcade-control.exe"; Parameters: "--toggle apps"; AppUserModelID: "dev.arcade.Control"; IconFilename: "{app}\arcade-control.ico"; Flags: uninsneveruninstall
 Name: "{userprograms}\Arcade Control\Arcade Control Processes"; Filename: "{app}\arcade-control.exe"; Parameters: "--toggle processes"; AppUserModelID: "dev.arcade.Control"; IconFilename: "{app}\arcade-control.ico"; Flags: uninsneveruninstall
 
@@ -64,7 +64,7 @@ var
 begin
   if CurStep = ssPostInstall then begin
     ArcadeIntegration(True);
-    // After the receipt exists: `--repair` sets the shortcut hotkeys, the daily update task and the Link
+    // After the receipt exists: `--repair` clears old shortcut hotkeys, sets the daily update task and the Link
     // manifest, then exits; it never opens a window.
     Exec(ExpandConstant('{app}\arcade-control.exe'), '--repair', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;

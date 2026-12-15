@@ -117,7 +117,9 @@ pub struct PagesView {
 
 #[derive(Default)]
 pub struct SettingsView {
+    /// One recorder per shortcut row, so "Change…" records only that row.
     pub recorder: arcade_link::design::egui::components::ShortcutRecorder,
+    pub recorder_processes: arcade_link::design::egui::components::ShortcutRecorder,
     pub protect: String,
 }
 
@@ -2112,6 +2114,7 @@ fn activity(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
 fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let mut changed = false;
     let mut timer = None;
+    let mut rebind = false;
     let config_dir = c.store.dirs.config.display().to_string();
     super::page::centred(ui, "settings", |ui| {
         kit.page_head(ui, "Settings", "Changes save as you make them");
@@ -2130,7 +2133,23 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                     changed = true;
                 }
             });
-            if kit
+            if crate::resident::SUPPORTED {
+                let what = if cfg!(windows) { "Windows" } else { "your desktop" };
+                if kit
+                    .switch_row(
+                        ui,
+                        &mut s.start_at_login,
+                        "Start at login",
+                        &format!(
+                            "Control waits in the tray from when you sign in to {what}, so its shortcuts always work. Closing the window keeps it in the tray; quit from the tray menu."
+                        ),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                    timer = Some(());
+                }
+            } else if kit
                 .switch_row(
                     ui,
                     &mut s.keep_ready,
@@ -2144,41 +2163,61 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             }
         });
         let mut forget = false;
+        let mut forget_aliases = false;
         let learned = !c.store.frecency.is_empty();
+        let aliased = !c.store.aliases.is_empty();
         kit.list(ui, |ui| {
             kit.row(ui, "Apps you use most come first", "In the apps popup, before you type. Kept on this computer only.", |ui| {
                 forget = kit.button_state(ui, "Clear", ButtonKind::Ghost, learned, false, true).on_hover_text("Forget which apps you use most").clicked();
+            });
+            kit.row(ui, "Aliases", "Short words you gave apps (in an app's details). Kept on this computer only.", |ui| {
+                forget_aliases = kit.button_state(ui, "Clear", ButtonKind::Ghost, aliased, false, true).on_hover_text("Remove every alias").clicked();
             });
         });
         if forget {
             c.store.clear_frecency();
             c.toast("Cleared. The apps popup is in A to Z order again.", Tone::Neutral);
         }
+        if forget_aliases {
+            c.store.clear_aliases();
+            c.toast("Aliases cleared.", Tone::Neutral);
+        }
         let s = &mut c.store.settings;
         kit.section_head(ui, "Shortcuts");
         kit.list(ui, |ui| {
             let os = control_core::settings::current_os();
             let d = control_core::settings::Shortcuts::defaults(os);
-            let conflict = |a: &str| crate::hotkey::conflict(a);
-            let spec = arcade_link::design::egui::components::ShortcutSpec {
-                title: "Apps popup",
-                description: "Opens Control on your apps",
-                default: &d.apps,
-                allow_clear: false,
-            };
-            if c.pages.settings.recorder.row(ui, kit, &spec, &mut s.shortcuts.apps, conflict) {
+            let current = s.shortcuts.clone();
+            // A cleared key (another app took it, SPEC 8.5) says so instead of describing a key that isn't there.
+            let cleared = |key: &str| key.trim().is_empty().then(|| CLEARED.to_string());
+            let apps_desc = cleared(&s.shortcuts.apps).or_else(|| crate::resident::problem("apps")).unwrap_or_else(|| "Opens Control on your apps".into());
+            let spec =
+                arcade_link::design::egui::components::ShortcutSpec { title: "Apps popup", description: &apps_desc, default: &d.apps, allow_clear: false };
+            if c.pages.settings.recorder.row_checked(ui, kit, &spec, &mut s.shortcuts.apps, |a| crate::hotkey::conflict("apps", a, &current)) {
                 changed = true;
+                rebind = true;
                 timer = Some(());
             }
+            let procs_desc = cleared(&s.shortcuts.processes)
+                .or_else(|| crate::resident::problem("processes"))
+                .unwrap_or_else(|| "Opens Control on running processes".into());
             let spec = arcade_link::design::egui::components::ShortcutSpec {
                 title: "Processes popup",
-                description: "Opens Control on running processes",
+                description: &procs_desc,
                 default: &d.processes,
                 allow_clear: false,
             };
-            if c.pages.settings.recorder.row(ui, kit, &spec, &mut s.shortcuts.processes, conflict) {
+            if c.pages
+                .settings
+                .recorder_processes
+                .row_checked(ui, kit, &spec, &mut s.shortcuts.processes, |a| crate::hotkey::conflict("processes", a, &current))
+            {
                 changed = true;
+                rebind = true;
                 timer = Some(());
+            }
+            for taken in [c.pages.settings.recorder.take_overwritten(), c.pages.settings.recorder_processes.take_overwritten()].into_iter().flatten() {
+                release_from_peer(taken);
             }
             kit.row(ui, "How the shortcuts work", &crate::hotkey::describe(&s.shortcuts), |_| ());
         });
@@ -2293,6 +2332,13 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     if changed {
         c.store.save_settings();
     }
+    if rebind {
+        crate::resident::set_shortcuts(&c.store.settings.shortcuts);
+        // The manifest lists the keys: Tools shows them and other apps check new shortcuts against them.
+        let _ = std::thread::Builder::new().name("control-manifest".into()).spawn(|| {
+            let _ = crate::link::write_document();
+        });
+    }
     if timer.is_some() {
         let s = c.store.settings.clone();
         let _ = std::thread::Builder::new().name("control-setup".into()).spawn(move || {
@@ -2300,6 +2346,23 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         });
     }
 }
+
+/// "Take it from <App>": the peer gives up its binding (off the UI thread). A peer that isn't running finds the chord
+/// held at its next start and says so in its own Settings.
+fn release_from_peer(taken: arcade_link::hotkeys::Conflict) {
+    if let arcade_link::hotkeys::ConflictKind::Arcade { app_id, shortcut_id, .. } = taken.kind {
+        let _ = std::thread::Builder::new().name("control-release".into()).spawn(move || {
+            let me = arcade_link::PeerInfo { id: crate::ID.into(), version: crate::VERSION.into() };
+            if arcade_link::hotkeys::release_from_peer(&arcade_link::Locations::discover(), &me, &app_id, &shortcut_id) {
+                // The save already tried to register the chord while the peer still held it: register it again now.
+                crate::resident::set_shortcuts(&crate::settings().shortcuts);
+            }
+        });
+    }
+}
+
+/// A shortcut row's description when its key is empty.
+const CLEARED: &str = "No shortcut. Another app took it or it was cleared: record one to use it from anywhere.";
 
 #[cfg(test)]
 mod log_time_tests {

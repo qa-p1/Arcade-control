@@ -1,7 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-//! Arcade Control's entry point: one-shot CLI modes, and the on-demand window
-//! process (SPEC §9): it starts on a shortcut, shows its window, and exits when
-//! the window closes and no job is running.
+//! Arcade Control's entry point: one-shot CLI modes, and the window process
+//! (SPEC §9). On Windows and Linux the window process stays in the tray after
+//! its window closes and holds the shortcuts ([`resident`]); it quits only from
+//! the tray menu or `--quit`. On macOS it is on demand: it exits a minute after
+//! the window closes when no job is running.
 
 use std::cell::RefCell;
 use std::process::ExitCode;
@@ -14,7 +16,7 @@ use arcade_control::cli::{self, Cmd};
 use arcade_control::link::{ControlHandler, UiCmd};
 use arcade_control::store::Store;
 use arcade_control::ui::{ControlUi, Window, FULL, POPUP};
-use arcade_control::{handoff, hotkey, installer, link, ID, NAME, VERSION};
+use arcade_control::{handoff, hotkey, installer, link, resident, ID, NAME, VERSION};
 use arcade_link::runtime;
 use arcade_link::server::{Server, ServerConfig};
 use arcade_link::{Locations, PeerInfo};
@@ -30,7 +32,15 @@ fn status() -> ExitCode {
     let ui = if running { handoff::send(&["--status".to_string()]).unwrap_or(serde_json::Value::Null) } else { serde_json::Value::Null };
     println!(
         "{}",
-        serde_json::json!({"app": ID, "version": VERSION, "running": running, "onDemand": true, "lifetime": "on-demand", "updates": s.count, "ui": ui})
+        serde_json::json!({
+            "app": ID,
+            "version": VERSION,
+            "running": running,
+            "onDemand": !arcade_control::resident::SUPPORTED,
+            "lifetime": if arcade_control::resident::SUPPORTED { "resident" } else { "on-demand" },
+            "updates": s.count,
+            "ui": ui
+        })
     );
     if running {
         ExitCode::SUCCESS
@@ -131,7 +141,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Cmd::Status => status(),
-        Cmd::Invoke => code(arcade_link::oneshot::serve(&ControlHandler { ui: None, wake: None })),
+        Cmd::Invoke => code(arcade_link::oneshot::serve(&ControlHandler { ui: None, wake: None, status: None })),
         #[cfg(windows)]
         Cmd::Elevated(plan) => code(control_elevate::run::serve_elevated(&plan)),
         #[cfg(not(windows))]
@@ -152,11 +162,18 @@ fn main() -> ExitCode {
                 }
             }
         }
+        // Windows and Linux: `--background` (login) starts Control in the tray, holding the shortcuts.
+        Cmd::Keeper if resident::SUPPORTED => {
+            if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
+                return code(c);
+            }
+            window(cmd, &args, started)
+        }
         Cmd::Keeper => {
             if let Some(c) = runtime::relaunch_unpacked(ID, VERSION, false) {
                 return code(c);
             }
-            let s: control_core::settings::Settings = control_core::files::load(&arcade_control::dirs().settings()).into_inner();
+            let s = arcade_control::settings();
             match hotkey::keeper(&s.shortcuts) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
@@ -211,6 +228,9 @@ impl Waker {
     }
 }
 
+/// The hand-off word for "open the full app" (a second start with no arguments); not a CLI flag.
+const OPEN_FULL: &str = "--open-full-window";
+
 /// How long `--serve` waits for a peer's first command before exiting.
 const SERVE_IDLE: Duration = Duration::from_secs(20);
 
@@ -227,10 +247,11 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     runtime::wait_for_predecessor(Duration::from_secs(15));
     let instance = match handoff::acquire() {
         Ok(Some(l)) => l,
-        _ if cmd == Cmd::Serve => return ExitCode::SUCCESS, // already running and serving
+        _ if cmd == Cmd::Serve || cmd == Cmd::Keeper => return ExitCode::SUCCESS, // already running
         _ => {
             // RT-1: the running one takes our command line.
-            let a = if args.is_empty() { vec!["--show".to_string()] } else { args.to_vec() };
+            // No arguments (the Start menu entry, the desktop launcher): the full app, as on a cold start.
+            let a = if args.is_empty() { vec![OPEN_FULL.to_string()] } else { args.to_vec() };
             return match handoff::send(&a) {
                 Ok(_) => ExitCode::SUCCESS,
                 Err(e) => {
@@ -248,9 +269,11 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     let dirs = arcade_control::dirs();
     let store = Store::new(control_sources::ScanCx::system(), dirs, wake.clone());
     let link_on = store.settings.link_enabled;
-    let keep_ready = store.settings.keep_ready;
+    // In the tray (Windows, Linux) the process stays after its window closes; Quit ends it.
+    let keep_ready = store.settings.keep_ready || resident::SUPPORTED;
     let theme = store.settings.theme.clone();
     let (ui_tx, ui_rx) = channel::<UiCmd>();
+    resident::start(&store.settings.shortcuts, ui_tx.clone(), wake.clone(), link_on);
     let loc = Locations::discover();
     let ui_status: Arc<Mutex<serde_json::Value>> = Arc::new(Mutex::new(serde_json::json!({"visible": false})));
     // RT-1 hand-off: Control's own channel, on whatever the Link switch says.
@@ -260,9 +283,17 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         let status = ui_status.clone();
         let handler: handoff::Handler = Arc::new(move |args: Vec<String>| {
             if args == ["--status"] {
-                return Ok(status.lock().map(|g| g.clone()).unwrap_or_default());
+                let mut answer = status.lock().map(|g| g.clone()).unwrap_or_default();
+                if let (Some(fields), Some(answer)) = (arcade_control::resident::status(), answer.as_object_mut()) {
+                    answer.extend(fields.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())));
+                }
+                return Ok(answer);
             }
-            let c = link::window_command(&args)?;
+            let c = if args == [OPEN_FULL] { UiCmd::Open } else { link::window_command(&args)? };
+            // `--toggle` is what the desktop's shortcut runs (Hyprland, other Wayland desktops, Start menu keys).
+            if let UiCmd::Toggle(p) = &c {
+                arcade_control::resident::shortcut_fired(*p);
+            }
             tx.lock().map_err(|_| "ui".to_string())?.send(c).map_err(|_| "the window closed".to_string())?;
             wake();
             Ok(serde_json::Value::Null)
@@ -273,18 +304,22 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     }
     let server = if link_on {
         let _ = link::write_document();
-        let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()) });
+        let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()), status: Some(ui_status.clone()) });
         Server::start(ServerConfig { app: PeerInfo { id: ID.into(), version: VERSION.into() }, locations: loc }, handler).ok().map(Arc::new)
     } else {
         drop(ui_tx);
         None
     };
+    if let Some(s) = server.clone() {
+        resident::on_shortcut(move |id| s.publish_shortcut_used(id));
+    }
     let emit: Option<arcade_control::ui::Emit> =
         server.clone().map(|s| Arc::new(move |e: &str, d: serde_json::Value| s.publish_event(e, d)) as arcade_control::ui::Emit);
     let (queue, job_events) = control_core::jobs::Queue::start(Arc::new(arcade_control::exec::Exec { cx: store.cx.clone() }), wake.clone());
     let mut ui = ControlUi::new(store, queue, job_events, ui_rx, emit);
     ui.status = ui_status.clone();
-    let serve = cmd == Cmd::Serve;
+    let serve = cmd == Cmd::Serve || cmd == Cmd::Keeper;
+    let login = cmd == Cmd::Keeper;
     let first = match cmd {
         Cmd::Toggle(p) => UiCmd::Toggle(p),
         Cmd::Show { page, query, path } => UiCmd::Show { page, query, path },
@@ -292,8 +327,11 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
     };
     // --serve (Link's launch.background): no window until a peer asks for one.
     let mut idle_until = serve.then(|| Instant::now() + SERVE_IDLE);
-    if serve {
-        if server.is_none() {
+    if login {
+        // Login start: in the tray, no window, no deadline.
+        idle_until = None;
+    } else if serve {
+        if server.is_none() && !resident::active() {
             return ExitCode::SUCCESS;
         }
     } else if args.is_empty() {
@@ -319,8 +357,10 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                 u.close = false;
                 u.opened_at = Some(opened);
                 u.first_paint = None;
+                u.textures.clear();
                 u.trimmed = false;
                 u.placed = false;
+                u.raised = false;
                 // Open from the cache, refresh behind it.
                 if !frozen && u.store.scanning == 0 {
                     u.store.rescan(&[]);
@@ -421,6 +461,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                 // The successor comes back the way this one was: the window it showed, or resident with Keep ready.
                 // Hidden without Keep ready, the next shortcut starts a fresh instance: nothing to start now.
                 let args: Option<&[&str]> = match was {
+                    _ if !show && resident::active() => Some(&["--background"][..]),
                     _ if !show => keep_ready.then_some(&["--serve"][..]),
                     arcade_control::ui::Shape::Popup(arcade_control::cli::Popup::Processes) => Some(&["--toggle", "processes"][..]),
                     arcade_control::ui::Shape::Popup(arcade_control::cli::Popup::Apps) => Some(&["--toggle", "apps"][..]),

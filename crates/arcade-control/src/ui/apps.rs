@@ -41,6 +41,8 @@ pub struct AppsView {
     pub skipped: std::collections::BTreeSet<String>,
     /// This run's snapshot choice on the Updates page; None follows Settings.
     pub snap_once: Option<bool>,
+    /// The alias being typed: (app key, text).
+    pub alias_edit: Option<(String, String)>,
 }
 
 fn norm(s: &str) -> String {
@@ -85,7 +87,8 @@ impl AppsView {
                     let ids: Vec<&str> = a.records.iter().map(|r| r.id.as_str()).collect();
                     let mut f = vec![a.name.as_str(), a.description.as_str()];
                     f.extend(ids);
-                    control_core::search::best(q, &f).map(|s| (s, i))
+                    // Your alias for the app comes first ("ff" -> Firefox).
+                    control_core::search::with_aliases(q, store.aliases.of(&a.key), &f).map(|s| (s, i))
                 })
                 .collect();
             // Best match first; then what you use most (frecency), then by name.
@@ -218,21 +221,54 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
     }
 }
 
+/// Your short words for the app: chips with a remove button, and an inline editor (Enter adds, Escape cancels).
+fn aliases(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
+    if app.kind != Kind::App {
+        return;
+    }
+    let p = kit.palette;
+    let list = c.store.aliases.of(&app.key).to_vec();
+    let mut remove = None;
+    let mut start = false;
+    ui.horizontal_wrapped(|ui| {
+        // The same label column as the fields around it.
+        ui.allocate_ui_with_layout(Vec2::new(108.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_width(108.0);
+            ui.label(egui::RichText::new("Aliases").size(12.5).color(colour(p.muted)));
+        });
+        for a in &list {
+            if widgets::pill(ui, kit, &format!("{a}  ×"), Tone::Neutral).on_hover_text("Remove this alias").clicked() {
+                remove = Some(a.clone());
+            }
+        }
+        match &mut c.apps.alias_edit {
+            Some((key, draft)) if key == &app.key => {
+                let r = ui.add(egui::TextEdit::singleline(draft).hint_text("A short word, e.g. ff").desired_width(140.0));
+                r.request_focus();
+            }
+            _ => {
+                let label = if list.is_empty() { "Add an alias…" } else { "Add…" };
+                if kit
+                    .button_state(ui, label, ButtonKind::Ghost, true, false, true)
+                    .on_hover_text("Type this word in Control or Arcade Find to get this app first")
+                    .clicked()
+                {
+                    start = true;
+                }
+            }
+        }
+    });
+    if let Some(a) = remove {
+        c.store.remove_alias(&app.key, &a);
+    }
+    if start {
+        c.apps.alias_edit = Some((app.key.clone(), String::new()));
+    }
+}
+
 /// Ctrl+O: the app's launcher (or its bundle/exe).
 fn open_app(c: &mut ControlUi, a: &App) {
-    let r = a.records.iter().find_map(|r| r.launcher.clone().map(|l| (l, r)));
-    let res = match r {
-        Some((l, _)) if l.ends_with(".desktop") => {
-            let id = std::path::Path::new(&l).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            arcade_link::process::command("gtk-launch").arg(id).spawn().map(drop).or_else(|_| open::that_detached(&l))
-        }
-        Some((l, _)) => open::that_detached(&l),
-        None => match a.records.iter().find_map(|r| r.install_path.clone()) {
-            Some(p) => open::that_detached(p),
-            None => Err(std::io::Error::other("no launcher")),
-        },
-    };
-    match res {
+    match crate::exec::launch_app(a) {
         Ok(()) => {
             c.store.used(&a.key);
             c.close = true
@@ -303,8 +339,61 @@ pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     right_pane(c, &mut ru, kit);
 }
 
+/// The one-card welcome on first run, or What's new once after a minor update, above the list while nothing is typed.
+fn card(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
+    use control_core::onboarding::Card;
+    let Some(card) = c.card else { return };
+    if !c.query.is_empty() {
+        return;
+    }
+    let p = kit.palette;
+    let s = &c.store.settings.shortcuts;
+    let platform = match control_core::settings::current_os() {
+        "windows" => arcade_link::accelerator::Platform::Windows,
+        "macos" => arcade_link::accelerator::Platform::Macos,
+        _ => arcade_link::accelerator::Platform::Linux,
+    };
+    let shown = |a: &str| arcade_link::accelerator::display(a, platform).unwrap_or_else(|_| a.to_string());
+    let (title, lines): (String, Vec<String>) = match card {
+        Card::Welcome => (
+            "Welcome to Arcade Control".into(),
+            vec![
+                "Type to find any app you have, or one to install.".into(),
+                shortcuts_line(&shown(&s.apps), &shown(&s.processes)),
+                if crate::resident::SUPPORTED {
+                    "Closing the window keeps Control in the tray; quit from its menu.".into()
+                } else {
+                    "Enter shows details; Delete reviews an uninstall before anything changes.".into()
+                },
+            ],
+        ),
+        Card::WhatsNew => (format!("What's new in Control {}", control_core::onboarding::minor(crate::VERSION)), super::whats_new()),
+    };
+    let mut done = false;
+    egui::Frame::new().fill(colour(p.sunken)).corner_radius(10).inner_margin(14).outer_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 8 }).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&title).font(arcade_link::design::egui::font(arcade_link::design::text::HEADING)).color(colour(p.text)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    done = kit.button_state(ui, "Got it", ButtonKind::Default, true, false, true).clicked();
+                });
+            });
+            ui.add_space(4.0);
+            for l in &lines {
+                ui.label(egui::RichText::new(format!("•  {l}")).size(14.0).color(colour(p.muted)));
+            }
+        },
+    );
+    if done {
+        c.dismiss_card();
+    }
+}
+
 fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let p = kit.palette;
+    card(c, ui, kit);
     if c.apps.items.is_empty() {
         ui.add_space(40.0);
         if c.store.apps.is_empty() && c.store.scanning > 0 {
@@ -344,6 +433,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                     let badge = if a.protected { Some(("System", Tone::Warn)) } else { None };
                     let extra = if a.records.len() > 1 { format!(" +{}", a.records.len() - 1) } else { String::new() };
                     let chip_label = format!("{}{extra}", src.label());
+                    let icon = c.textures.get(ui.ctx(), &c.store.icons, &a.key);
                     widgets::row(
                         ui,
                         kit,
@@ -358,6 +448,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                             selected: i == c.sel,
                             marked: c.marks.contains(&a.key),
                             progress: None,
+                            icon,
                         },
                         52.0,
                     )
@@ -365,6 +456,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 Item::Available(gx) => {
                     let g = &c.apps.avail[*gx];
                     let o = &g.options[g.pick];
+                    let icon = None;
                     let label = if g.options.len() > 1 {
                         format!("‹ {} › {}/{}", o.source.label(), g.pick + 1, g.options.len())
                     } else {
@@ -384,6 +476,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                             selected: i == c.sel,
                             marked: false,
                             progress: None,
+                            icon,
                         },
                         52.0,
                     )
@@ -449,10 +542,10 @@ fn right_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     details_pane(c, ui, kit, &app);
 }
 
-pub fn head(ui: &mut Ui, kit: &Kit, name: &str, sub: &str) {
+pub fn head(ui: &mut Ui, kit: &Kit, name: &str, sub: &str, icon: Option<egui::TextureId>) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-        widgets::letter_tile(ui, r, name, 44.0);
+        widgets::app_tile(ui, r, name, 44.0, icon);
         ui.vertical(|ui| {
             ui.label(egui::RichText::new(name).font(arcade_link::design::egui::font(arcade_link::design::text::TITLE_SM)).color(colour(kit.palette.text)));
             ui.label(egui::RichText::new(sub).size(12.5).color(colour(kit.palette.muted)));
@@ -462,7 +555,7 @@ pub fn head(ui: &mut Ui, kit: &Kit, name: &str, sub: &str) {
 
 fn available_pane(ui: &mut Ui, kit: &Kit, g: &AvailGroup) {
     let o = &g.options[g.pick];
-    head(ui, kit, &g.name, &format!("{} · {}", o.source.label(), o.version));
+    head(ui, kit, &g.name, &format!("{} · {}", o.source.label(), o.version), None);
     ui.add_space(10.0);
     if !o.description.is_empty() {
         ui.label(egui::RichText::new(&o.description).size(13.0));
@@ -491,7 +584,8 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
     let p = kit.palette;
     let rec = app.primary();
     let sources: Vec<&str> = app.sources().iter().map(|s| s.label()).collect();
-    head(ui, kit, &app.name, &format!("{} · {}", app.version(), sources.join(" + ")));
+    let icon = c.textures.get(ui.ctx(), &c.store.icons, &app.key);
+    head(ui, kit, &app.name, &format!("{} · {}", app.version(), sources.join(" + ")), icon);
     ui.add_space(8.0);
     ui.horizontal_wrapped(|ui| {
         if let Some(mem) = c.procs.app_mem(&app.key) {
@@ -530,6 +624,7 @@ fn details_pane(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, app: &App) {
         if let Some(t) = rec.installed {
             widgets::field(ui, kit, "Installed", &super::widgets::date(t * 1000), false);
         }
+        aliases(c, ui, kit, app);
         for r in &app.records {
             let what = match &r.scope {
                 Some(s) => format!("{} ({s}) · {}", r.source.label(), r.id),
@@ -1201,5 +1296,29 @@ mod update_tests {
         let ids: Vec<String> = ordered(&ups, "").iter().map(|u| u.id.clone()).collect();
         assert_eq!(ids, ["a", "z", "b"]);
         assert_eq!(ordered(&ups, "Z").len(), 1);
+    }
+}
+
+/// The welcome card's shortcut line. A cleared shortcut (another app took it, SPEC 8.5) has no key to name.
+fn shortcuts_line(apps: &str, processes: &str) -> String {
+    match (apps.is_empty(), processes.is_empty()) {
+        (false, false) => format!("{apps} opens your apps and {processes} what's running, from anywhere."),
+        (false, true) => format!("{apps} opens your apps from anywhere; pick a key for what's running in Settings."),
+        (true, false) => format!("{processes} shows what's running from anywhere; pick a key for your apps in Settings."),
+        (true, true) => "Pick keys in Settings to open your apps and what's running from anywhere.".into(),
+    }
+}
+
+#[cfg(test)]
+mod welcome_tests {
+    use super::shortcuts_line;
+
+    #[test]
+    fn a_cleared_shortcut_is_not_named() {
+        assert_eq!(shortcuts_line("Super+U", "Shift+Super+U"), "Super+U opens your apps and Shift+Super+U what's running, from anywhere.");
+        assert!(!shortcuts_line("", "Shift+Super+U").starts_with(' '));
+        assert!(shortcuts_line("", "Shift+Super+U").contains("pick a key for your apps"));
+        assert!(shortcuts_line("Super+U", "").contains("pick a key for what's running"));
+        assert!(!shortcuts_line("", "").contains("  "));
     }
 }

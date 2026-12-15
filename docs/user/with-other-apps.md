@@ -27,6 +27,7 @@ When Arcade Tools hosts the Arcade tray icon, Control has the same submenu as ev
 | **Restart Arcade Control** | Closes Control, lets a running job finish, and starts it again. |
 | **Quit Arcade Control** | Closes Control and stops it waiting in the background. |
 
-Control runs on demand: it starts on a shortcut and exits after you close it, so when it isn't running the submenu
-shows **Open Arcade Control** only, like Tools shows it for any app it can start. The same commands work from a
+On Windows and Linux Control stays in the tray after you close its window, so the submenu is always complete. On
+macOS it runs on demand: when it isn't running the submenu shows **Open Arcade Control** only, like Tools shows it
+for any app it can start. The same commands work from a
 terminal: `arcade-control --settings`, `--restart` and `--quit`.

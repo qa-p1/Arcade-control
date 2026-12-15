@@ -19,10 +19,11 @@ try {
     foreach ($name in 'Arcade Control Apps', 'Arcade Control Processes') {
         $lnk = Join-Path $folder "$name.lnk"
         if (!(Test-Path $lnk)) { throw "Install did not create $name" }
-        if (!$shell.CreateShortcut($lnk).Hotkey) {
-            # Show what --repair (which sets them) says before failing.
+        # 1.1.0: the tray-resident Control holds the hotkeys (RegisterHotKey); `--repair` clears any
+        # Start-menu hotkey an earlier version set, since Explorer would hold the same chord.
+        if ($shell.CreateShortcut($lnk).Hotkey) {
             & $receipt.path --repair 2>&1 | Write-Output
-            throw "$name has no hotkey"
+            throw "$name still carries a Start-menu hotkey"
         }
     }
     schtasks /Query /TN 'Arcade Control updates' | Out-Null
@@ -39,7 +40,7 @@ try {
     schtasks /Query /TN 'Arcade Control updates' 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { throw 'Uninstall kept the update task' }
     $global:LASTEXITCODE = 0
-    Write-Output 'Windows silent installer: receipt, per-user files, shortcut hotkeys, update task, no launch and uninstall passed'
+    Write-Output 'Windows silent installer: receipt, per-user files, shortcuts without Explorer hotkeys, update task, no launch and uninstall passed'
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }

@@ -5,10 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [1.1.0] - 2026-12-12
+## [1.1.0] - 2026-12-15
 
 ### Added
 
+- **Real app icons.** Apps show their own icons in the lists, details and running apps: the icon theme on Linux
+  (PNG or SVG), the program's icon or the Store package's logo on Windows, the bundle icon on macOS. They are
+  extracted once into a small cache and refreshed when an app changes; a letter tile stays where none is found.
+- **Aliases.** Give an app a short word in its details ("ff" for Firefox); typing it puts that app first, here and
+  in Arcade Find. Cleared in Settings next to what Control learned.
+- **Your apps in Arcade Find.** Control keeps a search snapshot of your installed apps (names, icons, aliases and
+  how much you use them), so Find lists them even while Control isn't running. Picking one opens it, shows it in
+  Control, or opens Control's uninstall review (which still asks first).
+- **A welcome card on first run, and What's new once after an update** to a new minor version, above the apps list.
+- **First-frame times in `--status` and `app.status`** (`firstFrameMs`: last, p95 and samples of the last 20 shows).
+- **`shortcut.used`** goes out on Link each time the Apps or Processes shortcut fires, so Tools can show which
+  shortcuts you use.
 - **Control learns what you manage.** With nothing typed, the apps you open, update or remove most come first, and
   they break ties when you search. Kept on this computer only and cleared from Settings.
 - **Motion spec v2.** The window enters in 160 ms from scale 0.97 and grows into the full app smoothly; keyboard
@@ -16,10 +28,38 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Larger list text.** App and process rows use 15 px titles and 14 px secondary lines (UI-7).
+- **Control lives in the tray on Windows and Linux.** Closing the window keeps it running with its shortcuts held;
+  quit from the tray menu (Open, Apps, Running apps, Settings, Troubleshooting, Quit). When Arcade Tools hosts tray
+  entries, Control's appear in Tools' menu instead of a second icon. "Start at login" (on by default) replaces Keep
+  ready there: a Run entry on Windows, an autostart entry on Linux, both starting it with `--background`. Hidden in
+  the tray it uses about 10 MB private memory. macOS keeps the on-demand model.
 - **Reopening is instant for a minute.** After you close the window Control stays ready for 60 seconds, then exits
   and uses no memory. Keep ready still keeps it waiting all the time.
 - **Tools' tray menu for Control matches the other apps** (with Arcade Tools 1.3.0): Settings and Running apps,
   Updates and Storage work even when Control isn't running.
+
+### Fixed
+
+- **Tools and other apps see a shortcut changed in Control's Settings at once.** Control now rewrites its
+  manifest when you change a shortcut there (it did only from Tools or at the next start), and a cleared shortcut
+  stays listed with no keys, so Tools still offers to set it.
+- **"Take it from Control" and "Take it from <App>" finish the job.** Another app taking Control's shortcut now
+  clears it (Link refused the empty shortcut it sends), Control registers a shortcut it took again once the other app
+  lets go, and an open Settings window shows the change. "How the shortcuts work" no longer starts with "and" when
+  one shortcut is empty.
+- **A cleared shortcut says so.** Settings explains "No shortcut. Another app took it or it was cleared" on the
+  row, and the welcome card no longer starts a line with " opens your apps" when the Apps key is empty.
+- **Escape cancels a shortcut you're recording** instead of leaving Settings.
+- **The Apps and Processes shortcuts work on Windows.** They relied on Start-menu shortcut keys that were never set,
+  so nothing fired. Control now registers them itself and re-registers at once when you change them; a shortcut
+  another program holds shows why in Settings.
+- **Any shortcut can be picked, with conflicts shown.** The recorder catches Win combinations and chords other apps
+  hold, names punctuation keys correctly, and says who already uses a chord: another Arcade app (**Take it from
+  <App>**), Windows itself (**Use anyway** when Windows would still allow it) or another program. The two rows no
+  longer share one recorder.
+- **Popups opened by a shortcut come to the front** with keyboard focus instead of opening behind the current window.
+- Starting Control again with no arguments opens the full app instead of the Apps popup.
 
 ## [1.0.3] - 2026-12-12
 

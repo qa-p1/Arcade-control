@@ -46,8 +46,44 @@ impl Dirs {
     pub fn frecency(&self) -> PathBuf {
         self.data.join("frecency.json")
     }
+    /// Aliases you gave apps (local only; Settings clears them with what Control learned).
+    pub fn aliases(&self) -> PathBuf {
+        self.data.join("aliases.json")
+    }
+    /// The welcome and What's new cards: what was shown, and the version that last ran.
+    pub fn onboarding(&self) -> PathBuf {
+        self.data.join("onboarding.json")
+    }
+    /// Shortcut-to-first-frame times of the last shows (PERF-3).
+    pub fn first_frames(&self) -> PathBuf {
+        self.cache.join("first-frames.json")
+    }
+    /// App icons Control extracted from programs and bundles (Windows, macOS), as PNG.
+    pub fn icons(&self) -> PathBuf {
+        self.cache.join("icons")
+    }
     pub fn backups(&self) -> PathBuf {
         self.data.join("backups")
+    }
+
+    /// Control ran here before: it left settings, a scan, an update check, activity or frecency.
+    pub fn used_before(&self) -> bool {
+        let indexed = std::fs::read_dir(&self.cache).map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("index-"))).unwrap_or(false);
+        indexed || [self.settings(), self.updates(), self.activity(), self.frecency()].iter().any(|p| p.exists())
+    }
+}
+
+/// Settings for this run. On macOS a first start pins its shortcuts in the file (FS-3), choosing the Option+Command
+/// family for a new install and the earlier Ctrl+Alt keys for a Mac that ran Control before, so an update never
+/// moves someone's keys. Other systems just load the file.
+pub fn settings_for(dirs: &Dirs, os: &str) -> crate::settings::Settings {
+    match load::<crate::settings::Settings>(&dirs.settings()) {
+        Loaded::Fresh(mut s) if os == "macos" => {
+            s.shortcuts = if dirs.used_before() { crate::settings::Shortcuts::legacy_macos() } else { crate::settings::Shortcuts::defaults("macos") };
+            let _ = save(&dirs.settings(), &s);
+            s
+        }
+        l => l.into_inner(),
     }
 }
 
@@ -180,6 +216,26 @@ mod tests {
             }
             Ok(doc)
         }
+    }
+
+    #[test]
+    fn a_mac_that_ran_control_before_keeps_its_keys() {
+        let d = temp_dir("files-mac");
+        let new = Dirs::under(&d.join("new"));
+        assert!(!new.used_before());
+        assert_eq!(settings_for(&new, "macos").shortcuts.apps, "Alt+Super+U");
+        assert!(new.settings().exists(), "the choice is pinned");
+        assert_eq!(settings_for(&new, "macos").shortcuts.apps, "Alt+Super+U");
+        let old = Dirs::under(&d.join("old"));
+        std::fs::create_dir_all(&old.cache).unwrap();
+        std::fs::write(old.index("bundle"), "{}").unwrap();
+        assert!(old.used_before());
+        assert_eq!(settings_for(&old, "macos").shortcuts.apps, "Ctrl+Alt+U");
+        // Elsewhere nothing is written and the defaults are unchanged.
+        let lin = Dirs::under(&d.join("lin"));
+        let s = settings_for(&lin, "linux");
+        assert!(!lin.settings().exists());
+        assert_eq!(s, crate::settings::Settings::default());
     }
 
     #[test]

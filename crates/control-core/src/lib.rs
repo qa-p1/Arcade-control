@@ -3,17 +3,22 @@
 //! files, so all of it is tested on every runner.
 
 pub mod activity;
+pub mod aliases;
 pub mod cache;
 pub mod files;
 pub mod frecency;
+pub mod icons;
 pub mod jobs;
 pub mod merge;
 pub mod model;
+pub mod onboarding;
 pub mod ops;
+pub mod perf;
 pub mod plan;
 pub mod protected;
 pub mod search;
 pub mod settings;
+pub mod snapshot;
 pub mod text;
 
 pub use model::{App, Available, Kind, Record, SourceId, Update};

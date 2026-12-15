@@ -21,8 +21,9 @@ Arcade Control puts everything installed on your computer in one place you can r
 - what fills your disk;
 - what your machine is.
 
-Super+U opens your apps, Super+Shift+U opens what's running, and Ctrl+Enter grows either popup into the full app. It
-runs on demand: nothing stays in the background unless you turn on a feature that needs it.
+Super+U opens your apps, Super+Shift+U opens what's running, and Ctrl+Enter grows either popup into the full app. On
+Windows and Linux it lives in the tray (about 10 MB) so its shortcuts always work; closing the window keeps it there
+and Quit is in the tray menu. On macOS it runs on demand.
 
 It runs on:
 - **Linux** (x86_64; Arch and its AUR, Flatpak, Snap, AppImages; Wayland and X11);
