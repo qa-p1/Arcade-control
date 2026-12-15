@@ -110,7 +110,7 @@ jobs:
 
   conformance:
     needs: published
-    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.2
+    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.5
     with:
       artifact: gate-appimage
       link-ref: v1.3.2
@@ -151,7 +151,7 @@ jobs:
   # Tier 1 (headless Hyprland) blocks on any failure; Tier 2 (sway, KWin, Mutter, X11) on a crash or data loss.
   desktop:
     needs: published
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.2
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.5
     with:
       name: control
       test: tests/desktop/control_desktop.py
@@ -160,7 +160,7 @@ jobs:
       link-ref: v1.3.2
   desktop-tier2:
     needs: published
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.3.2
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.3.5
     with:
       artifact: gate-appimage
       show: --show

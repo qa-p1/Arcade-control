@@ -341,7 +341,7 @@ jobs:
   # arcade-link conformance on the repository and the AppImage this run built.
   conformance:
     needs: package
-    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.2
+    uses: qa-p1/Arcade-Link/.github/workflows/app-checks.yml@v1.3.5
     with:
       artifact: package-linux-x64
       link-ref: v1.3.2
@@ -351,7 +351,7 @@ jobs:
   # (tests/desktop/control_desktop.py). Gates runs the same on the published rc.
   desktop:
     needs: package
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.2
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.5
     with:
       name: control
       test: tests/desktop/control_desktop.py
