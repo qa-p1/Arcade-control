@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
 ### Added
 
 - **Real app icons.** Apps show their own icons in the lists, details and running apps: the icon theme on Linux
@@ -19,6 +21,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **First-frame times in `--status` and `app.status`** (`firstFrameMs`: last, p95 and samples of the last 20 shows).
 - **`shortcut.used`** goes out on Link each time the Apps or Processes shortcut fires, so Tools can show which
   shortcuts you use.
+- **Control learns what you manage.** With nothing typed, the apps you open, update or remove most come first, and
+  they break ties when you search. Kept on this computer only and cleared from Settings.
+- **Motion spec v2.** The window enters in 160 ms from scale 0.97 and grows into the full app smoothly; keyboard
+  changes stay instant and reduced motion (or Hyprland's own animations) turns it off.
 
 ### Changed
 
@@ -28,6 +34,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   entries, Control's appear in Tools' menu instead of a second icon. "Start at login" (on by default) replaces Keep
   ready there: a Run entry on Windows, an autostart entry on Linux, both starting it with `--background`. Hidden in
   the tray it uses about 10 MB private memory. macOS keeps the on-demand model.
+- **Reopening is instant for a minute.** After you close the window Control stays ready for 60 seconds, then exits
+  and uses no memory. Keep ready still keeps it waiting all the time.
+- **Tools' tray menu for Control matches the other apps** (with Arcade Tools 1.3.0): Settings and Running apps,
+  Updates and Storage work even when Control isn't running.
 
 ### Fixed
 
@@ -50,22 +60,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
   longer share one recorder.
 - **Popups opened by a shortcut come to the front** with keyboard focus instead of opening behind the current window.
 - Starting Control again with no arguments opens the full app instead of the Apps popup.
-
-## [1.1.0] - 2026-12-12
-
-### Added
-
-- **Control learns what you manage.** With nothing typed, the apps you open, update or remove most come first, and
-  they break ties when you search. Kept on this computer only and cleared from Settings.
-- **Motion spec v2.** The window enters in 160 ms from scale 0.97 and grows into the full app smoothly; keyboard
-  changes stay instant and reduced motion (or Hyprland's own animations) turns it off.
-
-### Changed
-
-- **Reopening is instant for a minute.** After you close the window Control stays ready for 60 seconds, then exits
-  and uses no memory. Keep ready still keeps it waiting all the time.
-- **Tools' tray menu for Control matches the other apps** (with Arcade Tools 1.3.0): Settings and Running apps,
-  Updates and Storage work even when Control isn't running.
 
 ## [1.0.3] - 2026-12-12
 
