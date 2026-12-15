@@ -66,7 +66,7 @@ jobs:
     needs: [prepare, stage]
     permissions:
       contents: write
-    uses: qa-p1/Arcade-Link/.github/workflows/app-publish.yml@v1.3.2
+    uses: qa-p1/Arcade-Link/.github/workflows/app-publish.yml@v1.3.5
     with:
       app: arcade.control
       version: ${{ needs.prepare.outputs.version }}
