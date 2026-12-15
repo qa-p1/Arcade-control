@@ -10,6 +10,7 @@ pub mod installer;
 pub mod link;
 pub mod motion;
 pub mod resident;
+pub mod sounds;
 pub mod store;
 pub mod theme;
 pub mod timer;

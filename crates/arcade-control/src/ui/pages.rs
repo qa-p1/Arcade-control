@@ -2310,6 +2310,34 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 changed = true;
             }
         });
+        kit.section_head(ui, "Sounds");
+        kit.list(ui, |ui| {
+            const SAME: &str = "Same as all Arcade apps";
+            kit.row(ui, "Sounds", "Turn them on or off for all Arcade apps in Arcade Tools", |ui| {
+                let mut v = s.sound.enabled;
+                if kit.select(ui, "sound-enabled", &mut v, &[(None, SAME), (Some(true), "On"), (Some(false), "Off")]).changed() {
+                    s.sound.enabled = v;
+                    changed = true;
+                }
+            });
+            kit.row(ui, "Volume", "Your system volume still applies", |ui| {
+                let mut v = s.sound.volume;
+                if kit
+                    .select(ui, "sound-volume", &mut v, &[(None, SAME), (Some(25), "25%"), (Some(50), "50%"), (Some(75), "75%"), (Some(100), "100%")])
+                    .changed()
+                {
+                    s.sound.volume = v;
+                    changed = true;
+                }
+            });
+            kit.row(ui, "Frequent sounds", "The startup switch sound", |ui| {
+                let mut v = s.sound.frequent;
+                if kit.select(ui, "sound-frequent", &mut v, &[(None, SAME), (Some(true), "On"), (Some(false), "Off")]).changed() {
+                    s.sound.frequent = v;
+                    changed = true;
+                }
+            });
+        });
         kit.section_head(ui, "Connected apps");
         kit.list(ui, |ui| {
             if kit
@@ -2331,6 +2359,7 @@ fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     });
     if changed {
         c.store.save_settings();
+        c.sounds.set(&c.store.settings.sound);
     }
     if rebind {
         crate::resident::set_shortcuts(&c.store.settings.shortcuts);

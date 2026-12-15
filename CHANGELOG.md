@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Sounds.** A soft sound when a process ends, when a startup item is switched on or off, when storage is cleaned
+  and when an uninstall finishes. Refreshes, scans and failures stay silent. Sounds follow your system's sound
+  settings and the "Sounds for all Arcade apps" switch in Arcade Tools; Settings has Sounds, Volume and Frequent
+  sounds for Control alone. On Windows they show in the Sound control panel under Arcade Control.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

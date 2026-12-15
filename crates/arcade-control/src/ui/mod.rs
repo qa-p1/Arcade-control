@@ -191,6 +191,8 @@ pub struct ControlUi {
     pub queue: Queue,
     job_events: Receiver<JobEvent>,
     pub jobs: Vec<JobView>,
+    /// Control's sounds (Link SPEC §8.8), started on the first one.
+    pub sounds: crate::sounds::Player,
     ui_rx: Receiver<UiCmd>,
     pub shape: Shape,
     pub page: Page,
@@ -259,11 +261,13 @@ impl ControlUi {
             card = None;
         }
         let _ = control_core::files::save(&store.dirs.onboarding(), &onboarding);
+        let sounds = crate::sounds::Player::system(&store.settings.sound);
         ControlUi {
             store,
             queue,
             job_events,
             jobs: Vec::new(),
+            sounds,
             ui_rx,
             shape: Shape::Popup(Popup::Apps),
             page: Page::Installed,
@@ -570,6 +574,7 @@ impl ControlUi {
                     Err(e) => e.clone(),
                 };
                 let _ = self.activity.append(&entry);
+                crate::sounds::job_finished(&self.sounds, &plan.title, result.is_ok(), cancelled);
                 match (&result, cancelled) {
                     (_, true) => self.toast(&format!("Stopped: {}", plan.title), Tone::Neutral),
                     (Ok(()), _) => self.toast(&entry.summary, Tone::Ok),

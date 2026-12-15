@@ -32,7 +32,7 @@ serde.workspace = true
 serde_json.workspace = true
 interprocess = "2.4"
 getrandom = "0.4"
-arcade-link = { workspace = true, features = ["design-egui", "install", "trayhost"] }
+arcade-link = { workspace = true, features = ["design-egui", "install", "trayhost", "sound"] }
 eframe = { version = "0.33", default-features = false, features = ["glow", "x11", "wayland", "default_fonts", "accesskit"] }
 trash = "5"
 open = "5"

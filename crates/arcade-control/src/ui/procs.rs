@@ -357,11 +357,11 @@ pub fn quit(c: &mut ControlUi, pids: Vec<u32>, bundle: Option<String>, force: bo
         Pane::Review(r) => r.title.trim_end_matches('?').to_string(),
         _ => String::new(),
     };
+    let sounds = c.sounds.clone();
     let _ = std::thread::Builder::new().name("control-quit".into()).spawn(move || {
-        if force {
-            let _ = control_monitor::quit::force_quit(&pids);
-        } else {
-            let _ = control_monitor::quit::quit(&pids, bundle.as_deref());
+        let done = if force { control_monitor::quit::force_quit(&pids) } else { control_monitor::quit::quit(&pids, bundle.as_deref()) };
+        if done.is_ok() {
+            crate::sounds::process_ended(&sounds);
         }
     });
     if force {
