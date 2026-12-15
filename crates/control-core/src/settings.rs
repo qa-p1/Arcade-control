@@ -46,6 +46,19 @@ pub enum SnapshotPolicy {
     Never,
 }
 
+/// Control's own Sounds setting (Arcade Link SPEC §8.8). A missing field follows
+/// the setting for all Arcade apps in Arcade Tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SoundSetting {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frequent: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -72,6 +85,8 @@ pub struct Settings {
     pub link_enabled: bool,
     /// Storage scans cross filesystem boundaries.
     pub cross_filesystems: bool,
+    /// Sounds, Volume and Frequent sounds; each follows all Arcade apps until changed.
+    pub sound: SoundSetting,
 }
 
 impl Default for Settings {
@@ -90,6 +105,7 @@ impl Default for Settings {
             start_at_login: true,
             link_enabled: true,
             cross_filesystems: false,
+            sound: SoundSetting::default(),
         }
     }
 }
