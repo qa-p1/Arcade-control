@@ -1,7 +1,7 @@
 //! `--install`, `--uninstall [--remove-data]`, `--repair` and
 //! `--integration-status` (CLI-5) on Link's shared installer, the way Arcade
-//! Find does it. Control is on demand: no start-at-login entry of its own;
-//! the update timer and the shortcut keeper are [`crate::timer`]'s.
+//! Find does it. The start-at-login entry and the update timer are
+//! [`crate::timer`]'s, not the shared installer's.
 
 #[cfg(not(windows))]
 use std::fs;
@@ -183,6 +183,26 @@ fn installed_program(r: &Receipt) -> String {
     p.to_string_lossy().into_owned()
 }
 
+/// Starts the copy just installed, in the tray. An older copy still running would keep the lock, so it is asked to
+/// quit first; one that is busy with a job stays, and the new copy takes over at its next start.
+fn start_installed(r: &Receipt) {
+    if !crate::resident::SUPPORTED {
+        return;
+    }
+    if crate::handoff::running() {
+        let _ = crate::handoff::send(&["--quit".to_string()]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while crate::handoff::running() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    let mut command = arcade_link::process::command(installed_program(r));
+    command.arg("--background").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    if let Err(e) = command.spawn() {
+        eprintln!("arcade-control: Installed, but couldn't start it: {e}");
+    }
+}
+
 fn after_install(r: &Receipt) {
     let exe = installed_program(r);
     crate::timer::set_executable(&exe);
@@ -295,12 +315,15 @@ pub fn command(action: &crate::cli::Cmd) -> i32 {
                 let removed = uninstall(&environment, *remove_data).map_err(|e| e.to_string())?;
                 Ok(serde_json::json!({"uninstalled": removed}).to_string())
             }
-            crate::cli::Cmd::Install { channel, keep_download } => {
+            crate::cli::Cmd::Install { channel, keep_download, launch } => {
                 let r = install_copy(&environment, &runtime, channel, !keep_download).map_err(|e| e.to_string())?;
                 if let Ok(s) = install::integration_status(&environment, crate::ID, &shell) {
                     if let Some(h) = s.path_hint {
                         eprintln!("arcade-control: {h}");
                     }
+                }
+                if *launch {
+                    start_installed(&r);
                 }
                 serde_json::to_string(&r).map_err(|e| e.to_string())
             }

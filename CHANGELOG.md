@@ -5,6 +5,38 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Settings backup and restore through Arcade Tools.** Control answers `app.settings.export` and
+  `app.settings.import`: the file is checked before anything changes, the settings it replaces are kept in
+  `backups/settings-before-import.json`, and shortcuts, timers and the theme apply at once. "Scan other drives" and
+  the sound settings are part of it now, and a source order from another system keeps the sources this one has.
+- **Search works on every page.** It finds settings by name, filters Cleanup by what was found, and on System info it
+  starts an apps search. Each page's search field says what it searches.
+- **Names for screen readers.** Rows, buttons, switches, ticks, filters and the sidebar were drawn by hand and said
+  nothing; they now say what they are and whether they're on.
+- **Click a column to sort Processes** (Ctrl+S still cycles).
+
+### Changed
+
+- **List rows use the room they have.** Descriptions no longer stop halfway to the size column, and Discover's cards
+  show two lines instead of one cut short; the note repeated on every card is gone.
+- What's new says what changed, not only its title.
+- Quit waits for a running install, update or removal to finish; opening Control again calls it off.
+- `--install` starts the installed copy when it's done, as the other apps do (`--no-launch` skips it).
+
+### Fixed
+
+- Turning off "Connect with other Arcade apps" took effect only at the next start. It applies at once, and other apps
+  are told.
+- `app.status` reports the tray, running jobs and whether Control is resident, so Tools can host its tray entry.
+- Hidden in the tray, Control's own timers woke it up several times a second. It now waits for something to happen.
+  On X11 the library that listens for the global shortcuts still checks 20 times a second.
+- Column titles in Processes line up with their numbers, and the key hints are centred in their bar.
+- Messages about a failed action keep the app's capitals ("Couldn't uninstall Visual Studio Code").
+- Startup and Logs say when the system has no services or no readable log, instead of "No services match".
+- A settings file that can't be saved is reported instead of being ignored.
+
 ## [1.2.0] - 2026-12-15
 
 ### Added

@@ -19,7 +19,9 @@ use super::{ControlUi, Pane};
 /// Cards shown at once while browsing; typing narrows the rest.
 const SHOWN: usize = 120;
 const CARD_W: f32 = 264.0;
-const CARD_H: f32 = 104.0;
+/// With a line of sources, and without one (no catalog on this system lists any of the cards).
+const CARD_H: f32 = 108.0;
+const CARD_H_PLAIN: f32 = 80.0;
 const GAP: f32 = 12.0;
 
 #[derive(Default)]
@@ -205,7 +207,7 @@ pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             format!("{} result{} from every source · installed apps are in Installed", cards.len(), if cards.len() == 1 { "" } else { "s" })
         }
     } else if srcs.is_empty() {
-        "Well-known apps · Enter searches every source for one · type to search for anything".to_string()
+        "Well-known apps · Find looks one up in every source · type to search for anything".to_string()
     } else {
         let names: Vec<&str> = srcs.iter().map(|s| s.label()).collect();
         let total = c.pages.discover.catalog.value.as_ref().map(Vec::len).unwrap_or(0);
@@ -257,12 +259,13 @@ pub fn body(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         let cols = (((w + GAP) / (CARD_W + GAP)).floor() as usize).max(1);
         c.pages.discover.cols = cols;
         let cw = (w - GAP * (cols as f32 - 1.0)) / cols as f32;
+        let ch = if cards.iter().all(|c| c.offers.is_empty()) { CARD_H_PLAIN } else { CARD_H };
         for (r, row) in cards.chunks(cols).enumerate() {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
                 for (k, card) in row.iter().enumerate() {
                     let i = r * cols + k;
-                    if let Some(a) = card_ui(ui, kit, card, cw, i == c.sel, c.follow_sel) {
+                    if let Some(a) = card_ui(ui, kit, card, (cw, ch), i == c.sel, c.follow_sel) {
                         let picked = (card.name.clone(), card.offers.clone(), card.pick, card.installed, card.summary.clone());
                         act = Some(match a {
                             CardAct::Select => Box::new(move |c: &mut ControlUi| c.sel = i),
@@ -302,9 +305,9 @@ enum CardAct {
     Go,
 }
 
-fn card_ui(ui: &mut Ui, kit: &Kit, card: &Card, w: f32, selected: bool, follow: bool) -> Option<CardAct> {
+fn card_ui(ui: &mut Ui, kit: &Kit, card: &Card, (w, h): (f32, f32), selected: bool, follow: bool) -> Option<CardAct> {
     let p = kit.palette;
-    let (rect, r) = ui.allocate_exact_size(Vec2::new(w, CARD_H), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
     if selected && follow {
         r.scroll_to_me(None);
     }
@@ -319,6 +322,8 @@ fn card_ui(ui: &mut Ui, kit: &Kit, card: &Card, w: f32, selected: bool, follow: 
     let tile = Rect::from_min_size(rect.min + Vec2::new(14.0, 14.0), Vec2::splat(40.0));
     widgets::letter_tile(ui, tile, &card.name, 40.0);
     let tx = tile.right() + 12.0;
+    let name = format!("{}, {}{}", card.name, card.summary, if card.installed { ", installed" } else { "" });
+    widgets::named_on(&r, egui::WidgetType::SelectableLabel, selected, &name);
     let bw = 76.0;
     let name_w = rect.right() - 14.0 - bw - 8.0 - tx;
     let nr = widgets::text(ui, Pos2::new(tx, tile.top() + 9.0), Align2::LEFT_CENTER, &widgets::fit(ui, &card.name, 13.0, name_w), 13.0, 600, colour(p.text));
@@ -326,15 +331,14 @@ fn card_ui(ui: &mut Ui, kit: &Kit, card: &Card, w: f32, selected: bool, follow: 
         kit.paint_icon_sized(ui, "check", Pos2::new(nr.right() + 10.0, nr.center().y), 12.0, colour(kit.ink.accent));
     }
     let summary = if card.summary.is_empty() { "No description" } else { &card.summary };
-    widgets::text(ui, Pos2::new(tx, tile.top() + 29.0), Align2::LEFT_CENTER, &widgets::fit(ui, summary, 12.0, name_w), 12.0, 400, colour(p.muted));
+    let mut job = egui::text::LayoutJob::simple(summary.to_string(), font_weight(12.0, 400), colour(p.muted), name_w);
+    job.wrap.max_rows = 2;
+    let summary = ui.fonts_mut(|f| f.layout_job(job));
+    ui.painter().galley(Pos2::new(tx, tile.top() + 21.0), summary, colour(p.muted));
     let mut out = None;
     // Sources along the bottom: the picked one is filled.
     let mut x = tx;
     let y = rect.bottom() - 22.0;
-    if card.offers.is_empty() {
-        let t = widgets::fit(ui, "Not in a catalog here · Enter searches for it", 11.5, rect.right() - 14.0 - x);
-        widgets::text(ui, Pos2::new(x, y), Align2::LEFT_CENTER, &t, 11.5, 400, colour(p.faint));
-    }
     for (k, o) in card.offers.iter().enumerate() {
         let label = o.source.label();
         let g = ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font_weight(11.5, 500), colour(p.muted)));

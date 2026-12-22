@@ -131,6 +131,8 @@ impl Settings {
             "protectedRemove": self.protected_remove,
             "snapshots": self.snapshots,
             "updateCheck": self.update_check,
+            "crossFilesystems": self.cross_filesystems,
+            "sound": self.sound,
         })
     }
 
@@ -150,7 +152,17 @@ impl Settings {
             next.shortcuts = serde_json::from_value(s.clone()).map_err(|e| e.to_string())?;
         }
         if let Some(s) = v.get("sourceOrder") {
-            next.source_order = serde_json::from_value(s.clone()).map_err(|e| e.to_string())?;
+            // From another system some sources don't exist here, and some of ours aren't listed: keep the order for
+            // the ones both know and put the rest after them.
+            let theirs: Vec<SourceId> = serde_json::from_value(s.clone()).map_err(|e| e.to_string())?;
+            let ours = SourceId::for_os(current_os());
+            let mut order: Vec<SourceId> = Vec::new();
+            for s in theirs.into_iter().chain(ours.iter().copied()) {
+                if ours.contains(&s) && !order.contains(&s) {
+                    order.push(s);
+                }
+            }
+            next.source_order = order;
         }
         for (k, field) in [("protectedAdd", &mut next.protected_add), ("protectedRemove", &mut next.protected_remove)] {
             if let Some(s) = v.get(k) {
@@ -162,6 +174,13 @@ impl Settings {
         }
         if let Some(b) = v.get("updateCheck").and_then(|b| b.as_bool()) {
             next.update_check = b;
+        }
+        if let Some(b) = v.get("crossFilesystems").and_then(|b| b.as_bool()) {
+            next.cross_filesystems = b;
+        }
+        if let Some(s) = v.get("sound") {
+            next.sound = serde_json::from_value(s.clone()).map_err(|e| e.to_string())?;
+            next.sound.volume = next.sound.volume.map(|v| v.min(100));
         }
         *self = next;
         Ok(())
@@ -200,14 +219,32 @@ mod tests {
         let mut a = Settings::default();
         a.theme = "dark".into();
         a.protected_add = vec!["my-kernel".into()];
+        a.cross_filesystems = true;
+        a.sound.volume = Some(25);
+        a.source_order.reverse();
         let v = a.portable();
         let mut b = Settings::default();
         b.import(&v).unwrap();
         assert_eq!(b.theme, "dark");
-        assert_eq!(b.protected_add, vec!["my-kernel".to_string()]);
+        assert_eq!(b, a, "every portable setting comes back");
         let mut c = Settings::default();
         assert!(c.import(&serde_json::json!({"schema": 1, "theme": "neon"})).is_err());
         assert_eq!(c, Settings::default(), "a failed import changes nothing");
         assert!(c.import(&serde_json::json!({"theme": "dark"})).is_err());
+    }
+
+    /// Settings restored from a backup made on another system: its sources don't hide or duplicate ours.
+    #[test]
+    fn sources_from_another_system() {
+        let mut s = Settings::default();
+        let ours = SourceId::for_os(current_os()).to_vec();
+        let last = *ours.last().unwrap();
+        let foreign: Vec<SourceId> = ["linux", "windows", "macos"].iter().flat_map(|os| SourceId::for_os(os).to_vec()).filter(|x| !ours.contains(x)).collect();
+        let mut listed = foreign.clone();
+        listed.extend([last, last]);
+        s.import(&serde_json::json!({"schema": 1, "sourceOrder": listed})).unwrap();
+        assert_eq!(s.source_order[0], last);
+        assert_eq!(s.source_order.len(), ours.len());
+        assert!(ours.iter().all(|o| s.source_order.contains(o)));
     }
 }

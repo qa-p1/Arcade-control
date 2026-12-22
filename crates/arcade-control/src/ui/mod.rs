@@ -179,7 +179,7 @@ pub struct JobView {
 }
 
 /// Up to three headlines of this version's CHANGELOG section, for the What's new card.
-pub fn whats_new() -> Vec<String> {
+pub fn whats_new() -> Vec<control_core::onboarding::News> {
     control_core::onboarding::whats_new(include_str!("../../../../CHANGELOG.md"), crate::VERSION)
 }
 
@@ -328,6 +328,14 @@ impl ControlUi {
             }
             UiCmd::ShortcutsChanged => {
                 self.store.settings.shortcuts = crate::settings().shortcuts;
+                false
+            }
+            UiCmd::SettingsChanged => {
+                self.store.settings = crate::settings();
+                self.sounds.set(&self.store.settings.sound);
+                if let Some(ctx) = &self.ctx {
+                    crate::theme::apply(ctx, &self.store.settings.theme);
+                }
                 false
             }
             UiCmd::Restart => {
@@ -579,7 +587,7 @@ impl ControlUi {
                     (_, true) => self.toast(&format!("Stopped: {}", plan.title), Tone::Neutral),
                     (Ok(()), _) => self.toast(&entry.summary, Tone::Ok),
                     (Err(e), _) => {
-                        self.toast(&control_core::text::couldnt(&plan.title.to_lowercase(), e, "See the log with Ctrl+L, then try again."), Tone::Danger)
+                        self.toast(&control_core::text::couldnt(&lower_first(&plan.title), e, "See the log with Ctrl+L, then try again."), Tone::Danger)
                     }
                 }
                 if result.is_ok() {
@@ -1036,7 +1044,13 @@ impl ControlUi {
             Page::Processes => "Search processes",
             Page::Storage => "Filter this folder",
             Page::Logs => "Filter the log",
-            _ => "Search",
+            Page::Updates => "Search updates",
+            Page::Startup => "Search startup items and services",
+            Page::Cleanup => "Search what can be cleaned",
+            Page::Activity => "Search what Control did",
+            Page::Settings => "Search settings",
+            // Nothing to filter here: typing starts an apps search.
+            Page::SysInfo => "Search apps",
         };
         let mut q = self.query.clone();
         let review = matches!(self.pane, Pane::Review(_));
@@ -1074,6 +1088,9 @@ impl ControlUi {
             r.request_focus();
         }
         if q != self.query {
+            if self.page == Page::SysInfo {
+                self.go(Page::Installed);
+            }
             self.set_query(q);
         }
         if toggle_all {
@@ -1241,7 +1258,14 @@ impl ControlUi {
                             ui.painter().galley(pill.center() - g.size() * 0.5, g, colour(p.accent_text));
                         }
                     }
-                    r.on_hover_text(pg.label());
+                    let name = match pg {
+                        Page::Updates if self.store.updates.count > 0 => format!("{}, {} waiting", pg.label(), self.store.updates.count),
+                        _ => pg.label().to_string(),
+                    };
+                    widgets::named_on(&r, egui::WidgetType::SelectableLabel, active, &name);
+                    if collapsed {
+                        r.on_hover_text(pg.label());
+                    }
                 }
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
@@ -1259,6 +1283,12 @@ impl ControlUi {
             self.go(pg);
         }
     }
+}
+
+/// "Uninstall Discord" in the middle of a sentence: "uninstall Discord" (the app keeps its capital).
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
 }
 
 fn kind_of(plan: &Plan) -> &'static str {
@@ -1330,7 +1360,6 @@ fn notify_if_hidden(hidden: bool, e: &Entry) {
     });
 }
 
-/// Removes one key press (Ctrl matches Ctrl or ⌘).
 /// The window title per shape. Popups carry their own (Hyprland's runtime window rule floats and sizes them by it).
 pub fn title_of(shape: Shape) -> &'static str {
     match shape {
@@ -1340,6 +1369,7 @@ pub fn title_of(shape: Shape) -> &'static str {
     }
 }
 
+/// Removes one key press (Ctrl matches Ctrl or ⌘).
 pub fn take(ctx: &Context, ctrl: bool, shift: bool, key: Key) -> bool {
     ctx.input_mut(|i| {
         let mut hit = false;
@@ -1380,5 +1410,16 @@ impl Drop for Window {
             ui.procs.stop();
             *self.slot.borrow_mut() = Some(ui);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_inside_a_sentence_keeps_the_apps_own_capitals() {
+        assert_eq!(lower_first("Uninstall Visual Studio Code"), "uninstall Visual Studio Code");
+        assert_eq!(lower_first(""), "");
     }
 }

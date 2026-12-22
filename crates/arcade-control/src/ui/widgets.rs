@@ -4,7 +4,7 @@
 use arcade_link::design::egui::components::{Kit, Tone};
 use arcade_link::design::egui::{colour, font_weight};
 use arcade_link::design::{radius, size};
-use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, WidgetType};
 
 /// Tile colours (the mockup's letter tiles), picked by name.
 const TILES: [u32; 10] = [0x0E8FA8, 0x7C4DFF, 0x4D7C0F, 0x15803D, 0x7C3AED, 0x9333EA, 0xDB2777, 0x2563EB, 0x4F46E5, 0x0D9488];
@@ -81,6 +81,16 @@ pub fn fit(ui: &Ui, s: &str, px: f32, width: f32) -> String {
     chars.into_iter().collect::<String>() + "…"
 }
 
+/// Tells screen readers what a painted control is. Everything here is drawn by hand, so without this they hear nothing.
+pub fn named(r: &Response, kind: WidgetType, name: &str) {
+    r.widget_info(|| WidgetInfo::labeled(kind, r.enabled(), name));
+}
+
+/// [`named`] for something that is on or off: a list row, a chip, a switch, a tick.
+pub fn named_on(r: &Response, kind: WidgetType, on: bool, name: &str) {
+    r.widget_info(|| WidgetInfo::selected(kind, r.enabled(), on, name));
+}
+
 /// One list row: tile, title (+ badge), subtitle, and up to two right-hand lines.
 pub struct Row<'a> {
     pub title: &'a str,
@@ -120,23 +130,13 @@ pub fn row(ui: &mut Ui, kit: &Kit, r: &Row<'_>, height: f32) -> Response {
     let tx = tile.right() + 10.0;
     // UI-7: list text is at least 14 px (the kit's overlay 15 and overlay-sub 14), secondary lines included.
     let (main_px, sub_px) = (arcade_link::design::text::OVERLAY.size, arcade_link::design::text::OVERLAY_SUB.size);
-    let right_w = 190.0;
-    let text_w = (rect.right() - right_w - tx - 8.0).max(40.0);
-    let title = fit(ui, r.title, main_px, text_w);
-    let tr = text(ui, Pos2::new(tx, rect.center().y - 10.0), Align2::LEFT_CENTER, &title, main_px, 500, colour(p.text));
-    if let Some((b, tone)) = r.badge {
-        let (fg, bg) = kit.tones(tone);
-        let g = ui.fonts_mut(|f| f.layout_no_wrap(b.to_string(), font_weight(11.5, 500), fg));
-        let br = Rect::from_min_size(Pos2::new(tr.right() + 6.0, tr.center().y - 9.0), Vec2::new(g.size().x + 12.0, 18.0));
-        ui.painter().rect_filled(br, radius::PILL, bg);
-        ui.painter().galley(Pos2::new(br.left() + 6.0, br.center().y - g.size().y / 2.0), g, fg);
-    }
-    let sub = fit(ui, r.subtitle, sub_px, text_w);
-    text(ui, Pos2::new(tx, rect.center().y + 10.0), Align2::LEFT_CENTER, &sub, sub_px, 400, colour(p.muted));
+    // The right column first: each line of text may use all the room its own right-hand part leaves.
     let rx = rect.right() - 10.0;
+    let mut top_end = rx;
     if let Some((dot, label)) = r.chip {
         let g = text(ui, Pos2::new(rx, rect.center().y - 10.0), Align2::RIGHT_CENTER, label, sub_px, 500, colour(p.muted));
         ui.painter().circle_filled(Pos2::new(g.left() - 7.0, g.center().y), 3.0, dot);
+        top_end = g.left() - 10.0;
     }
     let rr = text(ui, Pos2::new(rx, rect.center().y + 10.0), Align2::RIGHT_CENTER, &r.right, sub_px, 400, colour(p.muted));
     let mut lx = rr.left();
@@ -145,13 +145,36 @@ pub fn row(ui: &mut Ui, kit: &Kit, r: &Row<'_>, height: f32) -> Response {
         lx -= 12.0;
     }
     if let Some((pre, c)) = &r.right_prefix {
-        text(ui, Pos2::new(lx - 2.0, rr.center().y), Align2::RIGHT_CENTER, pre, sub_px, 500, *c);
+        lx = text(ui, Pos2::new(lx - 2.0, rr.center().y), Align2::RIGHT_CENTER, pre, sub_px, 500, *c).left();
     }
+    let badge = r.badge.map(|(b, tone)| {
+        let (fg, bg) = kit.tones(tone);
+        (ui.fonts_mut(|f| f.layout_no_wrap(b.to_string(), font_weight(11.5, 500), fg)), fg, bg)
+    });
+    let badge_w = badge.as_ref().map_or(0.0, |(g, ..)| g.size().x + 18.0);
+    let title = fit(ui, r.title, main_px, (top_end - 12.0 - badge_w - tx).max(40.0));
+    let tr = text(ui, Pos2::new(tx, rect.center().y - 10.0), Align2::LEFT_CENTER, &title, main_px, 500, colour(p.text));
+    if let Some((g, fg, bg)) = badge {
+        let br = Rect::from_min_size(Pos2::new(tr.right() + 6.0, tr.center().y - 9.0), Vec2::new(g.size().x + 12.0, 18.0));
+        ui.painter().rect_filled(br, radius::PILL, bg);
+        ui.painter().galley(Pos2::new(br.left() + 6.0, br.center().y - g.size().y / 2.0), g, fg);
+    }
+    let sub = fit(ui, r.subtitle, sub_px, (lx - 12.0 - tx).max(40.0));
+    text(ui, Pos2::new(tx, rect.center().y + 10.0), Align2::LEFT_CENTER, &sub, sub_px, 400, colour(p.muted));
     if let Some(f) = r.progress {
         let bar = Rect::from_min_size(Pos2::new(left, rect.bottom() - 4.0), Vec2::new(rect.width() - 24.0, 3.0));
         ui.painter().rect_filled(bar, 1.5, colour(p.sunken));
         ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * f.clamp(0.0, 1.0), 3.0)), 1.5, colour(p.accent));
     }
+    let mut name = r.title.to_string();
+    let update = r.right_prefix.as_ref().map(|(pre, _)| format!("update to {}", pre.trim_matches(|c: char| !c.is_alphanumeric())));
+    let extra =
+        [r.badge.map(|b| b.0.to_string()), r.chip.map(|c| c.1.to_string()), update, r.running.then(|| "running".into()), r.marked.then(|| "marked".into())];
+    for part in extra.into_iter().flatten().chain([r.subtitle.to_string()]).filter(|s| !s.is_empty()) {
+        name.push_str(", ");
+        name.push_str(&part);
+    }
+    named_on(&resp, WidgetType::SelectableLabel, r.selected, &name);
     resp
 }
 
@@ -160,8 +183,7 @@ pub fn hints(ui: &mut Ui, kit: &Kit, items: &[(&str, &str)]) {
     let p = kit.palette;
     let rect = ui.available_rect_before_wrap();
     ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, colour(p.line)));
-    ui.add_space(3.0);
-    ui.horizontal(|ui| {
+    ui.allocate_ui_with_layout(rect.size(), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.add_space(12.0);
         for (k, label) in items {
             let formatted = key_label(k);
@@ -180,6 +202,7 @@ pub fn pill(ui: &mut Ui, kit: &Kit, label: &str, tone: Tone) -> Response {
     let fill = if resp.hovered() { colour(kit.palette.hover) } else { bg };
     ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
     ui.painter().galley(Pos2::new(rect.left() + 9.0, rect.center().y - g.size().y / 2.0), g, fg);
+    named(&resp, WidgetType::Button, label);
     resp
 }
 
@@ -310,5 +333,6 @@ pub fn pill_chevron(ui: &mut Ui, kit: &Kit, label: &str) -> Response {
     ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
     ui.painter().galley(Pos2::new(rect.left() + 10.0, rect.center().y - g.size().y / 2.0), g, fg);
     kit.paint_icon_sized(ui, "chevronDown", Pos2::new(rect.right() - 13.0, rect.center().y), 12.0, fg);
+    named(&resp, WidgetType::Button, label);
     resp
 }

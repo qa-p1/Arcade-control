@@ -27,6 +27,8 @@ pub enum UiCmd {
     Used(String),
     /// Another app changed a shortcut (`app.shortcuts.set`, e.g. its "Take it from Control"): reload them.
     ShortcutsChanged,
+    /// The settings file was replaced (`app.settings.import`, Tools' restore): show and use the new values.
+    SettingsChanged,
     Quit,
     /// Restart (RT-2): close, wait for running jobs, start a successor.
     Restart,
@@ -59,9 +61,18 @@ pub fn menu_command(id: &str) -> Option<UiCmd> {
 /// the extras and Restart only for what a peer advertises, and its shortcut editor needs `app.shortcuts.set`.
 pub fn methods() -> Vec<String> {
     use arcade_link::wire::method;
-    [method::APP_SETTINGS, method::APP_RESTART, method::APP_MENU, method::APP_MENU_INVOKE, method::APP_SHORTCUTS_SET, method::SEARCH_RUN]
-        .map(String::from)
-        .to_vec()
+    [
+        method::APP_SETTINGS,
+        method::APP_RESTART,
+        method::APP_MENU,
+        method::APP_MENU_INVOKE,
+        method::APP_SHORTCUTS_SET,
+        method::APP_SETTINGS_EXPORT,
+        method::APP_SETTINGS_IMPORT,
+        method::SEARCH_RUN,
+    ]
+    .map(String::from)
+    .to_vec()
 }
 
 pub fn actions() -> Vec<Action> {
@@ -100,6 +111,8 @@ pub struct ControlHandler {
     pub wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// The window's `--status` answer (its PERF-3 first-frame times go into `app.status`).
     pub status: Option<std::sync::Arc<Mutex<Value>>>,
+    /// Queued and running jobs: Tools waits for them before it replaces or restarts Control.
+    pub jobs: Option<std::sync::Arc<dyn Fn() -> usize + Send + Sync>>,
 }
 
 /// A second start's command line, as a command for the window (RT-1).
@@ -183,15 +196,15 @@ pub fn set_shortcut(id: &str, accelerator: &str) -> Result<arcade_link::app::Sho
     let key = if accelerator.trim().is_empty() {
         String::new()
     } else {
-        arcade_link::accelerator::normalize(accelerator)
-            .map_err(|e| LinkError::new(arcade_link::error::ErrorCode::UnsupportedInput, format!("{accelerator}: {e}")))?
+        // Invalid keys and unknown ids are `denied` (SPEC §4.3), as every other app answers.
+        arcade_link::accelerator::normalize(accelerator).map_err(|e| LinkError::denied(&format!("{accelerator}: {e}")))?
     };
     let path = crate::dirs().settings();
     let mut settings = crate::settings();
     match id {
         "apps" => settings.shortcuts.apps = key,
         "processes" => settings.shortcuts.processes = key,
-        _ => return Err(LinkError::new(arcade_link::error::ErrorCode::UnsupportedInput, format!("no shortcut {id}"))),
+        _ => return Err(LinkError::denied("unknown shortcut id")),
     }
     control_core::files::save(&path, &settings).map_err(|e| LinkError::internal(e.to_string()))?;
     let _ = write_document();
@@ -208,6 +221,57 @@ pub fn set_shortcut(id: &str, accelerator: &str) -> Result<arcade_link::app::Sho
     Ok(arcade_link::app::ShortcutSetResult { applied: applied && hint.is_none(), via, hint })
 }
 
+/// The largest settings handoff Control reads.
+const MAX_IMPORT: u64 = 1024 * 1024;
+
+/// `app.settings.export`: the portable settings in a private handoff file.
+pub fn export_settings(locations: &arcade_link::Locations) -> Result<Vec<arcade_link::Content>, LinkError> {
+    let mut doc = crate::settings().portable();
+    doc["app"] = json!(crate::ID);
+    doc["version"] = json!(crate::VERSION);
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| LinkError::internal(e.to_string()))?;
+    let handoff = arcade_link::Handoff::create(locations, crate::ID).map_err(|e| LinkError::unavailable(e.to_string()))?;
+    let mut file = handoff.file("arcade-control-settings.json", text.as_bytes()).map_err(|e| LinkError::unavailable(e.to_string()))?;
+    file.kind = "file/any".into();
+    handoff.keep();
+    Ok(vec![file])
+}
+
+/// `app.settings.import`: checks the whole document first, keeps a copy of the current settings, then applies it live.
+pub fn import_settings(inputs: &[arcade_link::Content]) -> Result<arcade_link::app::ImportResult, LinkError> {
+    let [input] = inputs else { return Err(LinkError::denied("import takes one settings file")) };
+    let path = std::path::PathBuf::from(input.path.as_deref().ok_or_else(|| LinkError::denied("import takes a settings file"))?);
+    let meta = std::fs::metadata(&path).map_err(|e| LinkError::denied(&format!("Couldn't read the settings file: {e}")))?;
+    if !meta.is_file() || meta.len() > MAX_IMPORT {
+        return Err(LinkError::denied("That isn't an Arcade Control settings file."));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| LinkError::denied(&format!("Couldn't read the settings file: {e}")))?;
+    let doc: Value = serde_json::from_slice(&bytes).map_err(|_| LinkError::denied("That isn't an Arcade Control settings file."))?;
+    if doc.get("app").is_some_and(|a| a != crate::ID) {
+        return Err(LinkError::denied("Those settings are from another app."));
+    }
+    let mut settings = crate::settings();
+    settings.import(&doc).map_err(|e| LinkError::denied(&e))?;
+    for key in [&mut settings.shortcuts.apps, &mut settings.shortcuts.processes] {
+        if !key.trim().is_empty() {
+            *key = arcade_link::accelerator::normalize(key).map_err(|e| LinkError::denied(&format!("{key}: {e}")))?;
+        }
+    }
+    let dirs = crate::dirs();
+    let unavailable = |e: std::io::Error| LinkError::unavailable(e.to_string());
+    if dirs.settings().exists() {
+        let copy = std::fs::read(dirs.settings()).map_err(unavailable)?;
+        control_core::files::write_atomic(&dirs.backups().join("settings-before-import.json"), &copy).map_err(unavailable)?;
+    }
+    control_core::files::save(&dirs.settings(), &settings).map_err(unavailable)?;
+    let _ = write_document();
+    crate::resident::set_shortcuts(&settings.shortcuts);
+    if let Err(e) = crate::timer::install(&crate::timer::Paths::system(), &settings) {
+        eprintln!("arcade-control: {e}");
+    }
+    Ok(arcade_link::app::ImportResult { imported: true, restart_required: false })
+}
+
 impl Handler for ControlHandler {
     fn methods(&self) -> Vec<String> {
         // One-shot mode (`--arcade-invoke`) has no window to open, restart or rebind from.
@@ -220,6 +284,25 @@ impl Handler for ControlHandler {
 
     fn settings(&self) -> Result<(), LinkError> {
         self.to_ui(UiCmd::Show { page: Some("settings".into()), query: None, path: None }).map(|_| ())
+    }
+
+    fn settings_export(&self) -> Result<Vec<arcade_link::Content>, LinkError> {
+        export_settings(&arcade_link::Locations::discover())
+    }
+
+    fn settings_import(&self, inputs: &[arcade_link::Content]) -> Result<arcade_link::app::ImportResult, LinkError> {
+        let result = import_settings(inputs)?;
+        // The window keeps its settings in memory: without this its next save would undo the import.
+        let _ = self.to_ui(UiCmd::SettingsChanged);
+        Ok(result)
+    }
+
+    /// Restart waits for running jobs by itself; a caller that didn't ask to force it is told so instead.
+    fn restart_ready(&self, mode: &str) -> Result<(), LinkError> {
+        if mode != "force" && self.jobs.as_ref().is_some_and(|f| f() > 0) {
+            return Err(LinkError::busy());
+        }
+        Ok(())
     }
 
     fn restart(&self, _mode: &str) -> Result<(), LinkError> {
@@ -263,6 +346,9 @@ impl Handler for ControlHandler {
                 // Count the use (Find's ranking and Wheel's suggestions follow it); fine if no window is listening.
                 if let Some(tx) = &self.ui {
                     let _ = tx.lock().map(|t| t.send(UiCmd::Used(app.key.clone())));
+                    if let Some(w) = &self.wake {
+                        w();
+                    }
                 }
                 Ok(arcade_link::search::SearchRunReply::Done)
             }
@@ -337,11 +423,18 @@ impl Handler for ControlHandler {
     }
 
     fn status(&self) -> Value {
-        let mut v = json!({"onDemand": !crate::resident::active()});
-        if let Some(ff) = self.status.as_ref().and_then(|s| s.lock().ok().and_then(|g| g.get("firstFrameMs").cloned())) {
-            v["firstFrameMs"] = ff;
-        }
-        v
+        let window = self.status.as_ref().and_then(|s| s.lock().ok().map(|g| g.clone())).unwrap_or(Value::Null);
+        let jobs = self.jobs.as_ref().map_or(0, |f| f());
+        json!({
+            "onDemand": !crate::resident::active(),
+            // SPEC §4.3: how to start Control again after an update, and who draws its tray icon.
+            "mode": if window["visible"] == true { "foreground" } else { "background" },
+            "tray": crate::resident::tray_state(),
+            // An install, update or uninstall is running: replacing Control now would cut it off.
+            "busy": jobs > 0,
+            "jobs": jobs,
+            "firstFrameMs": window["firstFrameMs"],
+        })
     }
 }
 
@@ -413,7 +506,7 @@ mod tests {
     #[test]
     fn a_window_instance_advertises_the_standard_menu_methods() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let h = ControlHandler { ui: Some(Mutex::new(tx)), wake: None, status: None };
+        let h = ControlHandler { ui: Some(Mutex::new(tx)), wake: None, status: None, jobs: None };
         let m = h.methods();
         for want in ["app.settings", "app.restart", "app.menu", "app.menu.invoke", "app.shortcuts.set"] {
             assert!(m.iter().any(|x| x == want), "{want}");
@@ -428,7 +521,7 @@ mod tests {
         }
         assert!(h.menu_invoke("nope").is_err());
         // One-shot mode has no window: nothing optional is advertised.
-        assert!(ControlHandler { ui: None, wake: None, status: None }.methods().is_empty());
+        assert!(ControlHandler { ui: None, wake: None, status: None, jobs: None }.methods().is_empty());
     }
 
     #[test]

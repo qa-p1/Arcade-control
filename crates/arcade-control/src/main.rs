@@ -16,10 +16,9 @@ use arcade_control::cli::{self, Cmd};
 use arcade_control::link::{ControlHandler, UiCmd};
 use arcade_control::store::Store;
 use arcade_control::ui::{ControlUi, Window, FULL, POPUP};
-use arcade_control::{handoff, hotkey, installer, link, resident, ID, NAME, VERSION};
+use arcade_control::{handoff, host, hotkey, installer, link, resident, ID, NAME, VERSION};
 use arcade_link::runtime;
-use arcade_link::server::{Server, ServerConfig};
-use arcade_link::{Locations, PeerInfo};
+use arcade_link::Locations;
 use eframe::egui;
 
 fn code(c: i32) -> ExitCode {
@@ -141,7 +140,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Cmd::Status => status(),
-        Cmd::Invoke => code(arcade_link::oneshot::serve(&ControlHandler { ui: None, wake: None, status: None })),
+        Cmd::Invoke => code(arcade_link::oneshot::serve(&ControlHandler { ui: None, wake: None, status: None, jobs: None })),
         #[cfg(windows)]
         Cmd::Elevated(plan) => code(control_elevate::run::serve_elevated(&plan)),
         #[cfg(not(windows))]
@@ -231,6 +230,9 @@ impl Waker {
 /// The hand-off word for "open the full app" (a second start with no arguments); not a CLI flag.
 const OPEN_FULL: &str = "--open-full-window";
 
+/// The longest an idle Control without a window sleeps between looks at its queues.
+const IDLE_NAP: Duration = Duration::from_secs(30);
+
 /// How long `--serve` waits for a peer's first command before exiting.
 const SERVE_IDLE: Duration = Duration::from_secs(20);
 
@@ -302,20 +304,25 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             eprintln!("arcade-control: Couldn't listen for a second start: {e}");
         }
     }
-    let server = if link_on {
-        let _ = link::write_document();
-        let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()), status: Some(ui_status.clone()) });
-        Server::start(ServerConfig { app: PeerInfo { id: ID.into(), version: VERSION.into() }, locations: loc }, handler).ok().map(Arc::new)
-    } else {
-        drop(ui_tx);
-        None
-    };
-    if let Some(s) = server.clone() {
-        resident::on_shortcut(move |id| s.publish_shortcut_used(id));
-    }
-    let emit: Option<arcade_control::ui::Emit> =
-        server.clone().map(|s| Arc::new(move |e: &str, d: serde_json::Value| s.publish_event(e, d)) as arcade_control::ui::Emit);
     let (queue, job_events) = control_core::jobs::Queue::start(Arc::new(arcade_control::exec::Exec { cx: store.cx.clone() }), wake.clone());
+    let jobs: Arc<dyn Fn() -> usize + Send + Sync> = {
+        let queue = Mutex::new(queue.clone());
+        Arc::new(move || queue.lock().unwrap_or_else(|e| e.into_inner()).busy())
+    };
+    let handler = Arc::new(ControlHandler { ui: Some(Mutex::new(ui_tx)), wake: Some(wake.clone()), status: Some(ui_status.clone()), jobs: Some(jobs) });
+    let link = host::LinkHost::new(loc, handler);
+    if let Err(e) = link.set_enabled(link_on) {
+        eprintln!("arcade-control: Arcade Link: {e}");
+    }
+    host::install(link.clone());
+    {
+        let link = link.clone();
+        resident::on_shortcut(move |id| link.publish_shortcut_used(id));
+    }
+    let emit: Option<arcade_control::ui::Emit> = {
+        let link = link.clone();
+        Some(Arc::new(move |e: &str, d: serde_json::Value| link.publish_event(e, d)))
+    };
     let mut ui = ControlUi::new(store, queue, job_events, ui_rx, emit);
     ui.status = ui_status.clone();
     let serve = cmd == Cmd::Serve || cmd == Cmd::Keeper;
@@ -331,7 +338,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         // Login start: in the tray, no window, no deadline.
         idle_until = None;
     } else if serve {
-        if server.is_none() && !resident::active() {
+        if !link.serving() && !resident::active() {
             return ExitCode::SUCCESS;
         }
     } else if args.is_empty() {
@@ -427,7 +434,8 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
         }
         // Headless: jobs keep running (decision 14); a hand-off reopens the window.
         let reopen = loop {
-            if u.quit {
+            // Quit lets a running job finish first: cutting off a package manager can leave a broken system.
+            if u.quit && u.running_jobs() == 0 {
                 break false;
             }
             let mut again = false;
@@ -436,11 +444,13 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                     again = true;
                 }
             }
-            if u.quit {
-                break false;
-            }
             if again {
+                // Opened again while a job held Quit up: they want Control after all.
+                u.quit = false;
                 break true;
+            }
+            if u.quit && u.running_jobs() == 0 {
+                break false;
             }
             // Restart waits for running jobs (a job is never cut off), then hands over.
             if u.restart && u.running_jobs() == 0 {
@@ -449,7 +459,13 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
             if u.running_jobs() == 0 && !keep_ready && idle_until.is_none_or(|d| Instant::now() >= d) {
                 break false;
             }
-            waker.wait(Duration::from_millis(500));
+            // Everything that matters here wakes us (hand-offs, Link, jobs, scans), so an idle resident sleeps instead
+            // of ticking; the long timeout is only a safety net.
+            let nap = match idle_until {
+                Some(d) if !keep_ready => d.saturating_duration_since(Instant::now()).min(IDLE_NAP),
+                _ => IDLE_NAP,
+            };
+            waker.wait(nap);
         };
         if !reopen {
             // Let the last job's activity entry and Link event go out.
@@ -467,7 +483,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                     arcade_control::ui::Shape::Popup(arcade_control::cli::Popup::Apps) => Some(&["--toggle", "apps"][..]),
                     arcade_control::ui::Shape::Full => Some(&[][..]),
                 };
-                drop(server);
+                link.stop();
                 drop(instance);
                 if let Some(args) = args {
                     if let Err(e) = runtime::spawn_successor(args) {
@@ -476,7 +492,7 @@ fn window(cmd: Cmd, args: &[String], started: Instant) -> ExitCode {
                 }
                 return ExitCode::SUCCESS;
             }
-            drop(server);
+            link.stop();
             return ExitCode::SUCCESS;
         }
         idle_until = None;
