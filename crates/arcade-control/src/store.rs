@@ -386,8 +386,8 @@ impl Store {
         self.updates.updates.iter().find(|u| app.records.iter().any(|r| r.source == u.source && r.id == u.id))
     }
 
-    pub fn save_settings(&self) {
-        let _ = files::save(&self.dirs.settings(), &self.settings);
+    pub fn save_settings(&self) -> std::io::Result<()> {
+        files::save(&self.dirs.settings(), &self.settings)
     }
 }
 

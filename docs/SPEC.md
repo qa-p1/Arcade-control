@@ -294,9 +294,10 @@ written atomically (FS-1…FS-3):
 
 ## 9. Lifetime and budgets
 
-- **On demand.** The process starts on a shortcut, shows its window, and exits when the window is hidden and no job is
-  running. Jobs keep it alive with no window; reopening shows them. Single instance (RT-1): a second start hands its
-  command (`--toggle apps|processes`, `--show …`) to the running one.
+- **In the tray on Windows and Linux** (C25). Closing the window keeps the process, with its shortcuts held and nothing
+  else running; Quit in the tray menu ends it, after any running job. On macOS it is on demand: it exits when the window
+  is hidden and no job is running, and jobs keep it alive with no window. Single instance (RT-1): a second start hands
+  its command (`--toggle apps|processes`, `--show …`) to the running one.
 - **Optional background pieces**, each a separate one-shot or tiny process, off unless stated: the daily update check
   (on), history sampler (off), per-app network helper (off until set up).
 
@@ -305,6 +306,6 @@ written atomically (FS-1…FS-3):
 | Show latency from shortcut | ≤ 100 ms warm, ≤ 150 ms cold (measured in Stage 1; see PLAN risk R1) |
 | First process sample | ≤ 1 s |
 | Window open memory (PSS) | ≤ 60 MB apps, ≤ 70 MB processes, ≤ 90 MB full app with Storage |
-| Background idle | 0 (no process); with history on ≤ 8 MB |
+| Background idle | Windows and Linux: ≤ 12 MB in the tray, no timers of its own. macOS: 0 (no process); with history on ≤ 8 MB |
 | Full re-scan of all sources | ≤ 1.5 s on the owner's Linux PC (excluding network searches) |
 | Package size | AppImage ≤ 25 MB |

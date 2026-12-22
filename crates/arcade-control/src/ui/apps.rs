@@ -354,20 +354,27 @@ fn card(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         _ => arcade_link::accelerator::Platform::Linux,
     };
     let shown = |a: &str| arcade_link::accelerator::display(a, platform).unwrap_or_else(|_| a.to_string());
-    let (title, lines): (String, Vec<String>) = match card {
+    // Each line: an optional lead in the text colour, then the rest.
+    let plain = |s: &str| (String::new(), s.to_string());
+    let (title, lines): (String, Vec<(String, String)>) = match card {
         Card::Welcome => (
             "Welcome to Arcade Control".into(),
             vec![
-                "Type to find any app you have, or one to install.".into(),
-                shortcuts_line(&shown(&s.apps), &shown(&s.processes)),
-                if crate::resident::SUPPORTED {
-                    "Closing the window keeps Control in the tray; quit from its menu.".into()
+                plain("Type to find any app you have, or one to install."),
+                plain(&shortcuts_line(&shown(&s.apps), &shown(&s.processes))),
+                plain(if crate::resident::SUPPORTED {
+                    "Closing the window keeps Control in the tray; quit from its menu."
                 } else {
-                    "Enter shows details; Delete reviews an uninstall before anything changes.".into()
-                },
+                    "Enter shows details; Delete reviews an uninstall before anything changes."
+                }),
             ],
         ),
-        Card::WhatsNew => (format!("What's new in Control {}", control_core::onboarding::minor(crate::VERSION)), super::whats_new()),
+        Card::WhatsNew => (format!("What's new in Control {}", control_core::onboarding::minor(crate::VERSION)), {
+            let news = super::whats_new();
+            // Two items leave room for what each one is; three are their titles.
+            let room = news.len() < 3;
+            news.into_iter().map(|n| (n.title, if room { n.text } else { String::new() })).collect()
+        }),
     };
     let mut done = false;
     egui::Frame::new().fill(colour(p.sunken)).corner_radius(10).inner_margin(14).outer_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 8 }).show(
@@ -381,8 +388,25 @@ fn card(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 });
             });
             ui.add_space(4.0);
-            for l in &lines {
-                ui.label(egui::RichText::new(format!("•  {l}")).size(14.0).color(colour(p.muted)));
+            for (lead, rest) in &lines {
+                let mut job = egui::text::LayoutJob::default();
+                job.wrap.max_width = ui.available_width() - 18.0;
+                let mut add = |s: &str, weight: u16, c: u32| {
+                    job.append(s, 0.0, egui::TextFormat::simple(arcade_link::design::egui::font_weight(14.0, weight), colour(c)))
+                };
+                if !lead.is_empty() {
+                    add(lead, 500, p.text);
+                    if !rest.is_empty() {
+                        add("  ", 400, p.muted);
+                    }
+                }
+                add(rest, 400, p.muted);
+                let text = ui.fonts_mut(|f| f.layout_job(job));
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.label(egui::RichText::new("•").size(14.0).color(colour(p.faint)));
+                    ui.label(text);
+                });
             }
         },
     );

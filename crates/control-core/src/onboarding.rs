@@ -69,20 +69,32 @@ impl Onboarding {
     }
 }
 
-/// Up to three bullet titles of `version`'s section in a Keep a Changelog file: the bold lead of each `- **...**`
-/// item, in order, from the Added and Changed lists first.
-pub fn whats_new(changelog: &str, version: &str) -> Vec<String> {
+/// One change for the What's new card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct News {
+    /// The bold lead of the changelog item, without its full stop.
+    pub title: String,
+    /// The first sentence after it ("" when there is none).
+    pub text: String,
+}
+
+/// Up to three items of `version`'s section in a Keep a Changelog file: the bold lead of each `- **...**` item and
+/// the sentence after it, in order, from the Added and Changed lists first.
+pub fn whats_new(changelog: &str, version: &str) -> Vec<News> {
     let head = format!("## [{}]", version.split(['-', '+']).next().unwrap_or(version));
     let Some(start) = changelog.find(&head) else { return Vec::new() };
     let body = &changelog[start + head.len()..];
     let body = &body[..body.find("\n## ").unwrap_or(body.len())];
     let mut out = Vec::new();
-    for line in body.lines() {
-        let Some(rest) = line.trim_start().strip_prefix("- **") else { continue };
-        let Some(end) = rest.find("**") else { continue };
-        let t = rest[..end].trim().trim_end_matches('.').trim();
-        if !t.is_empty() {
-            out.push(t.to_string());
+    for item in body.split("\n- ").skip(1) {
+        // The item, its wrapped lines joined, up to the next heading.
+        let item = item.split("\n#").next().unwrap_or(item).split_whitespace().collect::<Vec<_>>().join(" ");
+        let Some((title, text)) = item.strip_prefix("**").and_then(|r| r.split_once("**")) else { continue };
+        let title = title.trim().trim_end_matches('.').trim();
+        let text = text.trim();
+        let text = text.find(". ").map_or(text, |end| &text[..end + 1]);
+        if !title.is_empty() {
+            out.push(News { title: title.into(), text: text.into() });
         }
         if out.len() == 3 {
             break;
@@ -131,9 +143,11 @@ mod tests {
     #[test]
     fn reads_three_bullets_from_the_changelog() {
         let log = "# Changelog\n\n## [Unreleased]\n\n## [1.1.0] - 2026-12-12\n\n### Added\n\n- **Real app icons.** More text\n  over lines.\n- **Learns.** x\n\n### Changed\n\n- **Warm for a minute.** y\n- **Fourth.** z\n\n## [1.0.3] - 2026-12-12\n\n- **Old.** no\n";
-        assert_eq!(whats_new(log, "1.1.0-rc.2"), ["Real app icons", "Learns", "Warm for a minute"]);
+        let titles = |v: &str| whats_new(log, v).into_iter().map(|n| n.title).collect::<Vec<_>>();
+        assert_eq!(titles("1.1.0-rc.2"), ["Real app icons", "Learns", "Warm for a minute"]);
+        assert_eq!(whats_new(log, "1.1.0")[0].text, "More text over lines.");
         assert!(whats_new(log, "9.9.9").is_empty());
-        assert_eq!(whats_new(log, "1.0.3"), ["Old"]);
+        assert_eq!(titles("1.0.3"), ["Old"]);
     }
 
     #[test]

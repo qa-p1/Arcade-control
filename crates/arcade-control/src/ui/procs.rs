@@ -521,23 +521,13 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
     let cols: &[&str] = if wide { &["CPU", "Memory", "Network", "Disk"] } else { &["CPU", "Memory", "Network"] };
     let colw = 72.0;
     let (hr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
-    for (i, h) in cols.iter().rev().enumerate() {
-        let x = hr.right() - 10.0 - i as f32 * colw;
-        let active = matches!((c.procs.sort, *h), (Sort::Cpu, "CPU") | (Sort::Memory, "Memory") | (Sort::Network, "Network"));
-        widgets::text(
-            ui,
-            Pos2::new(x, hr.center().y),
-            Align2::RIGHT_CENTER,
-            &format!("{h}{}", if active { " ↓" } else { "" }),
-            11.5,
-            500,
-            colour(if active { kit.ink.accent } else { p.muted }),
-        );
-    }
     let n = c.procs.rows.len();
     let mut clicked = None;
+    // Where the rows end: a scroll bar makes them narrower than the heads' line.
+    let mut rows_right = hr.right();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
+        rows_right = ui.max_rect().right();
         for i in 0..n {
             let selected = i == c.sel;
             let h = if matches!(c.procs.rows[i], RowRef::Caption(_)) {
@@ -594,6 +584,7 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                         colour(if g.orphans.is_empty() { p.muted } else { kit.ink.warn }),
                     );
                     let mut vals = vec![pct(g.cpu), fsize(g.mem), if net_ready { rate(g.net) } else { rate(None) }];
+                    widgets::named_on(&r, egui::WidgetType::SelectableLabel, selected, &format!("{}, {sub}, CPU {}, memory {}", g.name, vals[0], vals[1]));
                     if wide {
                         vals.push(rate(Some(g.disk)));
                     }
@@ -622,6 +613,8 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
                             colour(p.muted),
                         );
                         let mut vals = vec![pct(pr.cpu), fsize(pr.mem), if net_ready { rate(pr.net) } else { "—".into() }];
+                        let name = format!("{}, process {}, CPU {}, memory {}", pr.name, pr.pid, vals[0], vals[1]);
+                        widgets::named_on(&r, egui::WidgetType::SelectableLabel, selected, &name);
                         if wide {
                             vals.push(rate(Some(pr.disk)));
                         }
@@ -647,6 +640,32 @@ fn list(c: &mut ControlUi, ui: &mut Ui, kit: &Kit, wide: bool) {
             }
         }
     });
+    for (i, h) in cols.iter().rev().enumerate() {
+        let x = rows_right - 10.0 - i as f32 * colw;
+        let active = matches!((c.procs.sort, *h), (Sort::Cpu, "CPU") | (Sort::Memory, "Memory") | (Sort::Network, "Network"));
+        // The arrow goes before the word, so the word stays over its numbers.
+        let head = widgets::text(ui, Pos2::new(x, hr.center().y), Align2::RIGHT_CENTER, h, 11.5, 500, colour(if active { kit.ink.accent } else { p.muted }));
+        if active {
+            widgets::text(ui, Pos2::new(head.left() - 3.0, hr.center().y), Align2::RIGHT_CENTER, "↓", 11.5, 500, colour(kit.ink.accent));
+        }
+        let sort = match *h {
+            "CPU" => Some(Sort::Cpu),
+            "Memory" => Some(Sort::Memory),
+            "Network" => Some(Sort::Network),
+            _ => None,
+        };
+        if let Some(sort) = sort {
+            let area = Rect::from_min_max(Pos2::new(x - colw + 14.0, hr.top()), Pos2::new(x + 4.0, hr.bottom()));
+            let r = ui.interact(area, ui.id().with(("sort", *h)), Sense::click()).on_hover_text(format!("Sort by {}", h.to_lowercase().replace("cpu", "CPU")));
+            widgets::named_on(&r, egui::WidgetType::SelectableLabel, active, &format!("Sort by {h}"));
+            if r.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if r.clicked() {
+                c.procs.sort = sort;
+            }
+        }
+    }
     if let Some(i) = clicked {
         c.sel = i;
     }

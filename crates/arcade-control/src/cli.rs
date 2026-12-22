@@ -56,6 +56,8 @@ pub enum Cmd {
     Install {
         channel: String,
         keep_download: bool,
+        /// Start the installed copy afterwards (the default; `--no-launch` leaves it).
+        launch: bool,
     },
     Uninstall {
         remove_data: bool,
@@ -118,15 +120,17 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
     })
 }
 
-/// Link's install contract. Control never launches after installing (on demand), so --no-launch is accepted and
-/// changes nothing; --silent is the only mode it has.
+/// Link's install contract. Control starts the installed copy (in the tray, where its shortcuts live) unless
+/// `--no-launch` says not to; --silent is the only mode it has.
 fn install(flags: &[&str]) -> Result<Cmd, String> {
     let mut channel = "stable".to_string();
     let mut keep_download = false;
+    let mut launch = true;
     let mut it = flags.iter();
     while let Some(f) = it.next() {
         match *f {
-            "--silent" | "--no-launch" => {}
+            "--silent" => {}
+            "--no-launch" => launch = false,
             "--keep-download" => keep_download = true,
             "--channel" => match it.next().copied() {
                 Some(c @ ("stable" | "nightly")) => channel = c.to_string(),
@@ -136,7 +140,7 @@ fn install(flags: &[&str]) -> Result<Cmd, String> {
             o => return Err(format!("unknown install argument {o:?}")),
         }
     }
-    Ok(Cmd::Install { channel, keep_download })
+    Ok(Cmd::Install { channel, keep_download, launch })
 }
 
 #[cfg(test)]
@@ -152,11 +156,11 @@ mod tests {
         assert_eq!(p("--toggle processes").unwrap(), Cmd::Toggle(Popup::Processes));
         assert_eq!(p("--show storage --path /tmp").unwrap(), Cmd::Show { page: Some("storage".into()), query: None, path: Some("/tmp".into()) });
         assert_eq!(p("--uninstall --remove-data --silent").unwrap(), Cmd::Uninstall { remove_data: true });
-        let stable = Cmd::Install { channel: "stable".into(), keep_download: false };
+        let stable = Cmd::Install { channel: "stable".into(), keep_download: false, launch: true };
         assert_eq!(p("--install").unwrap(), stable);
         assert_eq!(p("--install --silent").unwrap(), stable);
-        assert_eq!(p("--install --silent --no-launch").unwrap(), stable);
-        assert_eq!(p("--install --keep-download").unwrap(), Cmd::Install { channel: "stable".into(), keep_download: true });
+        assert_eq!(p("--install --silent --no-launch").unwrap(), Cmd::Install { channel: "stable".into(), keep_download: false, launch: false });
+        assert_eq!(p("--install --keep-download").unwrap(), Cmd::Install { channel: "stable".into(), keep_download: true, launch: true });
         assert!(p("--install --channel test").is_err());
         assert!(p("--install --channel").is_err());
         assert!(p("--install --bogus").is_err());
@@ -172,7 +176,9 @@ mod tests {
     /// src/manager/operations.rs). Control 1.0.0 refused `--channel` and could not be installed through Tools.
     #[test]
     fn tools_managed_install_arguments() {
-        assert_eq!(p("--install --silent --channel stable --no-launch").unwrap(), Cmd::Install { channel: "stable".into(), keep_download: false });
-        assert_eq!(p("--install --silent --channel nightly --no-launch").unwrap(), Cmd::Install { channel: "nightly".into(), keep_download: false });
+        for channel in ["stable", "nightly"] {
+            let args = format!("--install --silent --channel {channel} --no-launch");
+            assert_eq!(p(&args).unwrap(), Cmd::Install { channel: channel.into(), keep_download: false, launch: false });
+        }
     }
 }

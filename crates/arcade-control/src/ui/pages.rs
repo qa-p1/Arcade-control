@@ -100,6 +100,8 @@ pub struct PagesView {
     pub act_filter: ActFilter,
     pub act_len: usize,
     pub cleanup: Loader<Vec<Finding>>,
+    /// Findings the search lets through.
+    cleanup_len: usize,
     pub info: Loader<Info>,
     pub storage: StorageView,
     pub entries: Vec<Entry>,
@@ -296,7 +298,7 @@ impl PagesView {
         match p {
             Page::Startup => self.startup_len,
             Page::Storage => self.storage_len,
-            Page::Cleanup => self.cleanup.value.as_ref().map(Vec::len).unwrap_or(0),
+            Page::Cleanup => self.cleanup_len,
             Page::Logs => self.logs_len,
             Page::Activity => self.act_len,
             _ => 0,
@@ -452,13 +454,13 @@ pub fn keys(c: &mut ControlUi, ctx: &egui::Context) {
                 return;
             }
             if take(ctx, false, false, Key::Space) {
-                if let Some(f) = c.pages.cleanup.value.as_ref().and_then(|v| v.get(sel)) {
+                if let Some(f) = cleanup_rows(c).get(sel).copied().and_then(|i| c.pages.cleanup.value.as_ref()?.get(i)) {
                     let on = cleanup_ticked(f, &c.pages.cleanup_ticks);
                     c.pages.cleanup_ticks.insert(f.id.clone(), !on);
                 }
             }
             if take(ctx, false, false, Key::Enter) {
-                if let Some(f) = c.pages.cleanup.value.as_ref().and_then(|v| v.get(sel)) {
+                if let Some(f) = cleanup_rows(c).get(sel).copied().and_then(|i| c.pages.cleanup.value.as_ref()?.get(i)) {
                     let plan = f.plan.clone();
                     c.review_plan(Ok(plan));
                 }
@@ -719,7 +721,7 @@ fn startup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                         page::pill(ui, kit, "Read-only", Tone::Neutral).on_hover_text(why);
                     }
                     None => {
-                        let r = page::switch(ui, kit, it.enabled, true).on_hover_text(if it.enabled { "On: starts when you log in" } else { "Off" });
+                        let r = page::switch(ui, kit, &it.name, it.enabled, true).on_hover_text(if it.enabled { "On: starts when you log in" } else { "Off" });
                         if r.clicked() {
                             let it = it.clone();
                             act = Some(Box::new(move |c: &mut ControlUi| toggle_item(c, &it)));
@@ -780,7 +782,14 @@ fn startup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.add_space(14.0);
-                    page::note(ui, kit, "No services match.");
+                    let none = if !all_svcs.is_empty() {
+                        "No services match."
+                    } else if cfg!(target_os = "linux") {
+                        "No services to show. Control lists systemd's, and systemd isn't running here."
+                    } else {
+                        "No services to show."
+                    };
+                    page::note(ui, kit, none);
                 });
                 ui.add_space(12.0);
             }
@@ -828,7 +837,11 @@ fn startup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
                     let mut b = cell(ui, boot, centred);
                     match s.enabled {
                         Some(on) => {
-                            let r = page::switch(&mut b, kit, on, !s.locked).on_hover_text(if on { "Starts at boot" } else { "Doesn't start at boot" });
+                            let r = page::switch(&mut b, kit, &format!("Start {} at boot", svc_title(s)), on, !s.locked).on_hover_text(if on {
+                                "Starts at boot"
+                            } else {
+                                "Doesn't start at boot"
+                            });
                             if r.clicked() {
                                 let s = s.clone();
                                 act = Some(Box::new(move |c: &mut ControlUi| service(c, &s, if on { Verb::Disable } else { Verb::Enable })));
@@ -1159,6 +1172,21 @@ pub fn cleanup_ticked(f: &Finding, overrides: &std::collections::BTreeMap<String
     overrides.get(&f.id).copied().unwrap_or(!matches!(f.id.as_str(), "leftovers" | "containers"))
 }
 
+/// The findings the search matches, as indexes: by name, how they're cleaned, or what's in them.
+fn cleanup_rows(c: &ControlUi) -> Vec<usize> {
+    let q = c.query.trim().to_lowercase();
+    let hit = |s: &str| s.to_lowercase().contains(&q);
+    c.pages
+        .cleanup
+        .value
+        .iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, f)| q.is_empty() || hit(&f.title) || hit(&f.how) || f.items.iter().any(|(name, _)| hit(name)))
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// One review for every ticked finding.
 fn clean_ticked(c: &mut ControlUi) {
     let Some(found) = c.pages.cleanup.value.clone() else { return };
@@ -1205,6 +1233,11 @@ fn cleanup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         format!("{} can be freed · found, not cleaned: nothing goes until you review it", fsize(total))
     };
     let mut act: Option<Box<dyn FnOnce(&mut ControlUi)>> = None;
+    let rows = cleanup_rows(c);
+    c.pages.cleanup_len = rows.len();
+    if c.sel >= rows.len() {
+        c.sel = rows.len().saturating_sub(1);
+    }
     let sel = c.sel;
     let follow = c.follow_sel;
     page::scroll(ui, "cleanup", |ui| {
@@ -1227,6 +1260,10 @@ fn cleanup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             kit.empty_state(ui, "check", "Nothing to clean", "Caches, unused packages and leftovers are already small.", |_| ());
             return;
         }
+        if rows.is_empty() {
+            kit.empty_state(ui, "search", "Nothing matches", "No finding has that name. Clear the search to see them all.", |_| ());
+            return;
+        }
         let sized: Vec<(&Finding, u64)> = found.iter().filter_map(|f| f.size.filter(|s| *s > 0).map(|s| (f, s))).collect();
         if sized.len() >= 2 {
             let parts: Vec<(f32, egui::Color32)> = sized.iter().map(|(f, s)| (*s as f32, widgets::tile_colour(&f.title))).collect();
@@ -1239,8 +1276,8 @@ fn cleanup(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             });
         }
         page::group(ui, kit, None, |ui| {
-            let n = found.len();
-            for (i, f) in found.iter().enumerate() {
+            let n = rows.len();
+            for (i, f) in rows.iter().filter_map(|&at| found.get(at)).enumerate() {
                 let on = cleanup_ticked(f, &c.pages.cleanup_ticks);
                 let count = if f.items.is_empty() { String::new() } else { format!("{} item{}", f.items.len(), if f.items.len() == 1 { "" } else { "s" }) };
                 let row = PItem {
@@ -1711,6 +1748,7 @@ fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
         Some(Err(e)) => (None, Some(e.clone())),
         None => (None, None),
     };
+    let total = lines.as_ref().map_or(0, Vec::len);
     let rows: Vec<Line> = lines.as_ref().map(|l| log_rows(c, l).into_iter().cloned().collect()).unwrap_or_default();
     c.pages.logs_len = rows.len();
     if c.sel >= rows.len() && !rows.is_empty() {
@@ -1720,7 +1758,8 @@ fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let sub = if lines.is_none() && err.is_none() {
         format!("{what}, made readable · reading…")
     } else {
-        format!("{what}, made readable · {} lines · {errors} errors · each app's problems also show in its details", rows.len())
+        let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+        format!("{what}, made readable · {} · {} · each app's problems also show in its details", count(rows.len(), "line"), count(errors, "error"))
     };
     page::head(ui, kit, "Logs", &sub, |ui| {
         if page::btn(ui, kit, "Copy line", Btn::Default, Some("⌃C"), !rows.is_empty(), false).clicked() {
@@ -1789,7 +1828,12 @@ fn logs(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
             ui,
             "check",
             "Nothing to show",
-            if c.pages.logs_all { "No lines match." } else { "No errors or warnings match. Everything shows the rest." },
+            match (total == 0, c.pages.logs_all) {
+                (true, true) => "The system log is empty, or your account can't read it.",
+                (true, false) => "No errors or warnings. Everything shows the rest.",
+                (false, true) => "No lines match.",
+                (false, false) => "No errors or warnings match. Everything shows the rest.",
+            },
             |_| (),
         );
     } else {
@@ -2111,255 +2155,324 @@ fn activity(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     }
 }
 
+/// A section of Settings: its title, and the words a search finds it by.
+type Section = (&'static str, &'static str);
+const GENERAL: Section = (
+    "General",
+    "theme light dark system appearance colour start at login tray keep ready background autostart apps you use most first learned history clear aliases",
+);
+const SHORTCUTS: Section = ("Shortcuts", "apps popup processes popup keyboard hotkey keys change how the shortcuts work");
+const UPDATES: Section = (
+    "Updates",
+    "check for updates daily timer badge snapshots before updates snapper timeshift restore point recommended source order pacman flatpak aur snap",
+);
+const PROTECTED: Section = ("Protected packages", "add a package hidden name typed remove uninstall safety");
+const PROCESSES: Section = ("Processes and storage", "keep an hour of process history sampler graphs scan other drives inside a folder disk filesystems");
+const SOUNDS: Section = ("Sounds", "sound volume frequent sounds mute audio");
+const CONNECTED: Section = ("Connected apps", "connect with other arcade apps link tools box find");
+const ABOUT: Section = ("About", "version updates signed your settings and activity folder path config");
+const SECTIONS: [Section; 8] = [GENERAL, SHORTCUTS, UPDATES, PROTECTED, PROCESSES, SOUNDS, CONNECTED, ABOUT];
+
+/// The words typed over Settings. A section shows when it has every one of them, whole or begun.
+struct Find(Vec<String>);
+
+impl Find {
+    fn new(query: &str) -> Find {
+        Find(query.split_whitespace().map(str::to_lowercase).collect())
+    }
+
+    fn section(&self, (title, words): &Section) -> bool {
+        let title = title.to_lowercase();
+        self.0.iter().all(|q| title.split(' ').chain(words.split(' ')).any(|w| w.starts_with(q.as_str())))
+    }
+}
+
 fn settings(c: &mut ControlUi, ui: &mut Ui, kit: &Kit) {
     let mut changed = false;
     let mut timer = None;
     let mut rebind = false;
+    let mut link = false;
     let config_dir = c.store.dirs.config.display().to_string();
+    let find = Find::new(&c.query);
     super::page::centred(ui, "settings", |ui| {
         kit.page_head(ui, "Settings", "Changes save as you make them");
+        if !SECTIONS.iter().any(|x| find.section(x)) {
+            kit.empty_state(ui, "search", "No settings match", "Try another word, or clear the search to see them all.", |_| ());
+            return;
+        }
         let s = &mut c.store.settings;
-        kit.section_head(ui, "General");
-        kit.list(ui, |ui| {
-            kit.row(ui, "Theme", "Follows the system unless you choose one", |ui| {
-                let mut t: &'static str = match s.theme.as_str() {
-                    "light" => "light",
-                    "dark" => "dark",
-                    _ => "system",
-                };
-                if kit.segmented(ui, &mut t, &[("system", "System"), ("light", "Light"), ("dark", "Dark")]).changed() {
-                    s.theme = t.to_string();
-                    crate::theme::apply(ui.ctx(), &s.theme);
-                    changed = true;
-                }
-            });
-            if crate::resident::SUPPORTED {
-                let what = if cfg!(windows) { "Windows" } else { "your desktop" };
-                if kit
+        if find.section(&GENERAL) {
+            kit.section_head(ui, GENERAL.0);
+            kit.list(ui, |ui| {
+                kit.row(ui, "Theme", "Follows the system unless you choose one", |ui| {
+                    let mut t: &'static str = match s.theme.as_str() {
+                        "light" => "light",
+                        "dark" => "dark",
+                        _ => "system",
+                    };
+                    if kit.segmented(ui, &mut t, &[("system", "System"), ("light", "Light"), ("dark", "Dark")]).changed() {
+                        s.theme = t.to_string();
+                        crate::theme::apply(ui.ctx(), &s.theme);
+                        changed = true;
+                    }
+                });
+                if crate::resident::SUPPORTED {
+                    let what = if cfg!(windows) { "Windows" } else { "your desktop" };
+                    if kit
+                        .switch_row(
+                            ui,
+                            &mut s.start_at_login,
+                            "Start at login",
+                            &format!(
+                                "Control waits in the tray from when you sign in to {what}, so its shortcuts always work. Closing the window keeps it in the tray; quit from the tray menu."
+                            ),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                        timer = Some(());
+                    }
+                } else if kit
                     .switch_row(
                         ui,
-                        &mut s.start_at_login,
-                        "Start at login",
-                        &format!(
-                            "Control waits in the tray from when you sign in to {what}, so its shortcuts always work. Closing the window keeps it in the tray; quit from the tray menu."
-                        ),
+                        &mut s.keep_ready,
+                        "Keep ready",
+                        "Control stays ready for a minute after you close it. This keeps it ready all the time (about 40 MB).",
                     )
                     .changed()
                 {
                     changed = true;
                     timer = Some(());
                 }
-            } else if kit
-                .switch_row(
-                    ui,
-                    &mut s.keep_ready,
-                    "Keep ready",
-                    "Control stays ready for a minute after you close it. This keeps it ready all the time (about 40 MB).",
-                )
-                .changed()
-            {
-                changed = true;
-                timer = Some(());
+            });
+            let mut forget = false;
+            let mut forget_aliases = false;
+            let learned = !c.store.frecency.is_empty();
+            let aliased = !c.store.aliases.is_empty();
+            kit.list(ui, |ui| {
+                kit.row(ui, "Apps you use most come first", "In the apps popup, before you type. Kept on this computer only.", |ui| {
+                    forget = kit.button_state(ui, "Clear", ButtonKind::Ghost, learned, false, true).on_hover_text("Forget which apps you use most").clicked();
+                });
+                kit.row(ui, "Aliases", "Short words you gave apps (in an app's details). Kept on this computer only.", |ui| {
+                    forget_aliases = kit.button_state(ui, "Clear", ButtonKind::Ghost, aliased, false, true).on_hover_text("Remove every alias").clicked();
+                });
+            });
+            if forget {
+                c.store.clear_frecency();
+                c.toast("Cleared. The apps popup is in A to Z order again.", Tone::Neutral);
             }
-        });
-        let mut forget = false;
-        let mut forget_aliases = false;
-        let learned = !c.store.frecency.is_empty();
-        let aliased = !c.store.aliases.is_empty();
-        kit.list(ui, |ui| {
-            kit.row(ui, "Apps you use most come first", "In the apps popup, before you type. Kept on this computer only.", |ui| {
-                forget = kit.button_state(ui, "Clear", ButtonKind::Ghost, learned, false, true).on_hover_text("Forget which apps you use most").clicked();
-            });
-            kit.row(ui, "Aliases", "Short words you gave apps (in an app's details). Kept on this computer only.", |ui| {
-                forget_aliases = kit.button_state(ui, "Clear", ButtonKind::Ghost, aliased, false, true).on_hover_text("Remove every alias").clicked();
-            });
-        });
-        if forget {
-            c.store.clear_frecency();
-            c.toast("Cleared. The apps popup is in A to Z order again.", Tone::Neutral);
-        }
-        if forget_aliases {
-            c.store.clear_aliases();
-            c.toast("Aliases cleared.", Tone::Neutral);
+            if forget_aliases {
+                c.store.clear_aliases();
+                c.toast("Aliases cleared.", Tone::Neutral);
+            }
         }
         let s = &mut c.store.settings;
-        kit.section_head(ui, "Shortcuts");
-        kit.list(ui, |ui| {
-            let os = control_core::settings::current_os();
-            let d = control_core::settings::Shortcuts::defaults(os);
-            let current = s.shortcuts.clone();
-            // A cleared key (another app took it, SPEC 8.5) says so instead of describing a key that isn't there.
-            let cleared = |key: &str| key.trim().is_empty().then(|| CLEARED.to_string());
-            let apps_desc = cleared(&s.shortcuts.apps).or_else(|| crate::resident::problem("apps")).unwrap_or_else(|| "Opens Control on your apps".into());
-            let spec =
-                arcade_link::design::egui::components::ShortcutSpec { title: "Apps popup", description: &apps_desc, default: &d.apps, allow_clear: false };
-            if c.pages.settings.recorder.row_checked(ui, kit, &spec, &mut s.shortcuts.apps, |a| crate::hotkey::conflict("apps", a, &current)) {
-                changed = true;
-                rebind = true;
-                timer = Some(());
-            }
-            let procs_desc = cleared(&s.shortcuts.processes)
-                .or_else(|| crate::resident::problem("processes"))
-                .unwrap_or_else(|| "Opens Control on running processes".into());
-            let spec = arcade_link::design::egui::components::ShortcutSpec {
-                title: "Processes popup",
-                description: &procs_desc,
-                default: &d.processes,
-                allow_clear: false,
-            };
-            if c.pages
-                .settings
-                .recorder_processes
-                .row_checked(ui, kit, &spec, &mut s.shortcuts.processes, |a| crate::hotkey::conflict("processes", a, &current))
-            {
-                changed = true;
-                rebind = true;
-                timer = Some(());
-            }
-            for taken in [c.pages.settings.recorder.take_overwritten(), c.pages.settings.recorder_processes.take_overwritten()].into_iter().flatten() {
-                release_from_peer(taken);
-            }
-            kit.row(ui, "How the shortcuts work", &crate::hotkey::describe(&s.shortcuts), |_| ());
-        });
-        kit.section_head(ui, "Updates");
-        kit.list(ui, |ui| {
-            if kit
-                .switch_row(
-                    ui,
-                    &mut s.update_check,
-                    "Check for updates daily",
-                    "A system timer runs one check a day and exits. Updates show as a badge; no notifications.",
-                )
-                .changed()
-            {
-                changed = true;
-                timer = Some(());
-            }
-            kit.row(ui, "Snapshots before updates", "Uses snapper, Timeshift, System Restore or Time Machine when present", |ui| {
-                let mut v = s.snapshots;
+        if find.section(&SHORTCUTS) {
+            kit.section_head(ui, SHORTCUTS.0);
+            kit.list(ui, |ui| {
+                let os = control_core::settings::current_os();
+                let d = control_core::settings::Shortcuts::defaults(os);
+                let current = s.shortcuts.clone();
+                // A cleared key (another app took it, SPEC 8.5) says so instead of describing a key that isn't there.
+                let cleared = |key: &str| key.trim().is_empty().then(|| CLEARED.to_string());
+                let apps_desc = cleared(&s.shortcuts.apps).or_else(|| crate::resident::problem("apps")).unwrap_or_else(|| "Opens Control on your apps".into());
+                let spec =
+                    arcade_link::design::egui::components::ShortcutSpec { title: "Apps popup", description: &apps_desc, default: &d.apps, allow_clear: false };
+                if c.pages.settings.recorder.row_checked(ui, kit, &spec, &mut s.shortcuts.apps, |a| crate::hotkey::conflict("apps", a, &current)) {
+                    changed = true;
+                    rebind = true;
+                    timer = Some(());
+                }
+                let procs_desc = cleared(&s.shortcuts.processes)
+                    .or_else(|| crate::resident::problem("processes"))
+                    .unwrap_or_else(|| "Opens Control on running processes".into());
+                let spec = arcade_link::design::egui::components::ShortcutSpec {
+                    title: "Processes popup",
+                    description: &procs_desc,
+                    default: &d.processes,
+                    allow_clear: false,
+                };
+                if c.pages
+                    .settings
+                    .recorder_processes
+                    .row_checked(ui, kit, &spec, &mut s.shortcuts.processes, |a| crate::hotkey::conflict("processes", a, &current))
+                {
+                    changed = true;
+                    rebind = true;
+                    timer = Some(());
+                }
+                for taken in [c.pages.settings.recorder.take_overwritten(), c.pages.settings.recorder_processes.take_overwritten()].into_iter().flatten() {
+                    release_from_peer(taken);
+                }
+                kit.row(ui, "How the shortcuts work", &crate::hotkey::describe(&s.shortcuts), |_| ());
+            });
+        }
+        if find.section(&UPDATES) {
+            kit.section_head(ui, UPDATES.0);
+            kit.list(ui, |ui| {
                 if kit
-                    .select(
+                    .switch_row(
                         ui,
-                        "snap-policy",
-                        &mut v,
-                        &[(SnapshotPolicy::CoreOnly, "Kernel and core updates"), (SnapshotPolicy::Always, "Every update"), (SnapshotPolicy::Never, "Never")],
+                        &mut s.update_check,
+                        "Check for updates daily",
+                        "A system timer runs one check a day and exits. Updates show as a badge; no notifications.",
                     )
                     .changed()
                 {
-                    s.snapshots = v;
                     changed = true;
+                    timer = Some(());
                 }
-            });
-            kit.row(ui, "Recommended source order", "When an app is in more than one place, installs suggest the first one", |_| ());
-            let order = s.source_order.clone();
-            let n = order.len();
-            for (i, src) in order.iter().enumerate() {
-                // Compact rows, lined up with the kit's rows: the divider spans the
-                // list edge to edge and the number sits where row titles start.
-                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
-                let pal = kit.palette;
-                ui.painter().hline(r.x_range().expand(14.0), r.top() + 0.5, egui::Stroke::new(1.0, colour(pal.line)));
-                widgets::text(ui, egui::pos2(r.left(), r.center().y), egui::Align2::LEFT_CENTER, &format!("{}", i + 1), 12.0, 500, colour(pal.faint));
-                widgets::text(ui, egui::pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, src.label(), 13.0, 500, colour(pal.text));
-                let mut cell =
-                    ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(Vec2::new(0.0, 2.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
-                cell.spacing_mut().item_spacing.x = 4.0;
-                let ui = &mut cell;
-                {
-                    if super::page::btn(ui, kit, "↓", super::page::Btn::Ghost, None, i + 1 < n, true).on_hover_text("Move down").clicked() {
-                        s.source_order.swap(i, i + 1);
-                        changed = true;
-                    }
-                    if super::page::btn(ui, kit, "↑", super::page::Btn::Ghost, None, i > 0, true).on_hover_text("Move up").clicked() {
-                        s.source_order.swap(i, i - 1);
-                        changed = true;
-                    }
-                }
-            }
-        });
-        kit.section_head(ui, "Protected packages");
-        kit.list(ui, |ui| {
-            kit.row(ui, "Add a package", "Protected packages are hidden and need their name typed to remove", |ui| {
-                let r = kit.text_input(ui, &mut c.pages.settings.protect, "Package name", None);
-                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !c.pages.settings.protect.trim().is_empty() {
-                    s.protected_add.push(c.pages.settings.protect.trim().to_string());
-                    c.pages.settings.protect.clear();
-                    changed = true;
-                }
-            });
-            let adds = s.protected_add.clone();
-            for a in adds {
-                kit.row(ui, &a, "Added by you", |ui| {
-                    if kit.button_state(ui, "Remove", ButtonKind::Ghost, true, false, true).clicked() {
-                        s.protected_add.retain(|x| x != &a);
+                kit.row(ui, "Snapshots before updates", "Uses snapper, Timeshift, System Restore or Time Machine when present", |ui| {
+                    let mut v = s.snapshots;
+                    if kit
+                        .select(
+                            ui,
+                            "snap-policy",
+                            &mut v,
+                            &[
+                                (SnapshotPolicy::CoreOnly, "Kernel and core updates"),
+                                (SnapshotPolicy::Always, "Every update"),
+                                (SnapshotPolicy::Never, "Never"),
+                            ],
+                        )
+                        .changed()
+                    {
+                        s.snapshots = v;
                         changed = true;
                     }
                 });
-            }
-        });
-        kit.section_head(ui, "Processes and storage");
-        kit.list(ui, |ui| {
-            if kit
-                .switch_row(ui, &mut s.history, "Keep an hour of process history", "A small sampler (about 5 MB) records the last hour, so graphs start full")
-                .changed()
-            {
-                changed = true;
-                timer = Some(());
-            }
-            if kit.switch_row(ui, &mut s.cross_filesystems, "Scan other drives inside a folder", "Storage stays on one drive unless this is on").changed() {
-                changed = true;
-            }
-        });
-        kit.section_head(ui, "Sounds");
-        kit.list(ui, |ui| {
-            const SAME: &str = "Same as all Arcade apps";
-            kit.row(ui, "Sounds", "Turn them on or off for all Arcade apps in Arcade Tools", |ui| {
-                let mut v = s.sound.enabled;
-                if kit.select(ui, "sound-enabled", &mut v, &[(None, SAME), (Some(true), "On"), (Some(false), "Off")]).changed() {
-                    s.sound.enabled = v;
-                    changed = true;
+                kit.row(ui, "Recommended source order", "When an app is in more than one place, installs suggest the first one", |_| ());
+                let order = s.source_order.clone();
+                let n = order.len();
+                for (i, src) in order.iter().enumerate() {
+                    // Compact rows, lined up with the kit's rows: the divider spans the
+                    // list edge to edge and the number sits where row titles start.
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
+                    let pal = kit.palette;
+                    ui.painter().hline(r.x_range().expand(14.0), r.top() + 0.5, egui::Stroke::new(1.0, colour(pal.line)));
+                    widgets::text(ui, egui::pos2(r.left(), r.center().y), egui::Align2::LEFT_CENTER, &format!("{}", i + 1), 12.0, 500, colour(pal.faint));
+                    widgets::text(ui, egui::pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, src.label(), 13.0, 500, colour(pal.text));
+                    let mut cell =
+                        ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(Vec2::new(0.0, 2.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
+                    cell.spacing_mut().item_spacing.x = 4.0;
+                    let ui = &mut cell;
+                    {
+                        if super::page::btn(ui, kit, "↓", super::page::Btn::Ghost, None, i + 1 < n, true).on_hover_text("Move down").clicked() {
+                            s.source_order.swap(i, i + 1);
+                            changed = true;
+                        }
+                        if super::page::btn(ui, kit, "↑", super::page::Btn::Ghost, None, i > 0, true).on_hover_text("Move up").clicked() {
+                            s.source_order.swap(i, i - 1);
+                            changed = true;
+                        }
+                    }
                 }
             });
-            kit.row(ui, "Volume", "Your system volume still applies", |ui| {
-                let mut v = s.sound.volume;
+        }
+        if find.section(&PROTECTED) {
+            kit.section_head(ui, PROTECTED.0);
+            kit.list(ui, |ui| {
+                kit.row(ui, "Add a package", "Protected packages are hidden and need their name typed to remove", |ui| {
+                    let r = kit.text_input(ui, &mut c.pages.settings.protect, "Package name", None);
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !c.pages.settings.protect.trim().is_empty() {
+                        s.protected_add.push(c.pages.settings.protect.trim().to_string());
+                        c.pages.settings.protect.clear();
+                        changed = true;
+                    }
+                });
+                let adds = s.protected_add.clone();
+                for a in adds {
+                    kit.row(ui, &a, "Added by you", |ui| {
+                        if kit.button_state(ui, "Remove", ButtonKind::Ghost, true, false, true).clicked() {
+                            s.protected_add.retain(|x| x != &a);
+                            changed = true;
+                        }
+                    });
+                }
+            });
+        }
+        if find.section(&PROCESSES) {
+            kit.section_head(ui, PROCESSES.0);
+            kit.list(ui, |ui| {
                 if kit
-                    .select(ui, "sound-volume", &mut v, &[(None, SAME), (Some(25), "25%"), (Some(50), "50%"), (Some(75), "75%"), (Some(100), "100%")])
+                    .switch_row(
+                        ui,
+                        &mut s.history,
+                        "Keep an hour of process history",
+                        "A small sampler (about 5 MB) records the last hour, so graphs start full",
+                    )
                     .changed()
                 {
-                    s.sound.volume = v;
+                    changed = true;
+                    timer = Some(());
+                }
+                if kit.switch_row(ui, &mut s.cross_filesystems, "Scan other drives inside a folder", "Storage stays on one drive unless this is on").changed() {
                     changed = true;
                 }
             });
-            kit.row(ui, "Frequent sounds", "The startup switch sound", |ui| {
-                let mut v = s.sound.frequent;
-                if kit.select(ui, "sound-frequent", &mut v, &[(None, SAME), (Some(true), "On"), (Some(false), "Off")]).changed() {
-                    s.sound.frequent = v;
+        }
+        if find.section(&SOUNDS) {
+            kit.section_head(ui, SOUNDS.0);
+            kit.list(ui, |ui| {
+                const SAME: &str = "Same as all Arcade apps";
+                kit.row(ui, "Sounds", "Turn them on or off for all Arcade apps in Arcade Tools", |ui| {
+                    let mut v = s.sound.enabled;
+                    if kit.select(ui, "sound-enabled", &mut v, &[(None, SAME), (Some(true), "On"), (Some(false), "Off")]).changed() {
+                        s.sound.enabled = v;
+                        changed = true;
+                    }
+                });
+                kit.row(ui, "Volume", "Your system volume still applies", |ui| {
+                    let mut v = s.sound.volume;
+                    if kit
+                        .select(ui, "sound-volume", &mut v, &[(None, SAME), (Some(25), "25%"), (Some(50), "50%"), (Some(75), "75%"), (Some(100), "100%")])
+                        .changed()
+                    {
+                        s.sound.volume = v;
+                        changed = true;
+                    }
+                });
+                kit.row(ui, "Frequent sounds", "The startup switch sound", |ui| {
+                    let mut v = s.sound.frequent;
+                    if kit.select(ui, "sound-frequent", &mut v, &[(None, SAME), (Some(true), "On"), (Some(false), "Off")]).changed() {
+                        s.sound.frequent = v;
+                        changed = true;
+                    }
+                });
+            });
+        }
+        if find.section(&CONNECTED) {
+            kit.section_head(ui, CONNECTED.0);
+            kit.list(ui, |ui| {
+                if kit
+                    .switch_row(ui, &mut s.link_enabled, "Connect with other Arcade apps", "Tools, Box and Find can open Control and read update counts")
+                    .changed()
+                {
                     changed = true;
+                    link = true;
                 }
             });
-        });
-        kit.section_head(ui, "Connected apps");
-        kit.list(ui, |ui| {
-            if kit
-                .switch_row(ui, &mut s.link_enabled, "Connect with other Arcade apps", "Tools, Box and Find can open Control and read update counts")
-                .changed()
-            {
-                changed = true;
-            }
-        });
-        kit.section_head(ui, "About");
-        kit.list(ui, |ui| {
-            kit.row(ui, &format!("Arcade Control {}", crate::VERSION), "Updates are signed, and checked before they install", |_| ());
-            kit.row(ui, "Your settings and activity", &config_dir, |ui| {
-                if kit.button_state(ui, "Copy path", ButtonKind::Ghost, true, false, true).clicked() {
-                    ui.ctx().copy_text(config_dir.clone());
-                }
+        }
+        if find.section(&ABOUT) {
+            kit.section_head(ui, ABOUT.0);
+            kit.list(ui, |ui| {
+                kit.row(ui, &format!("Arcade Control {}", crate::VERSION), "Updates are signed, and checked before they install", |_| ());
+                kit.row(ui, "Your settings and activity", &config_dir, |ui| {
+                    if kit.button_state(ui, "Copy path", ButtonKind::Ghost, true, false, true).clicked() {
+                        ui.ctx().copy_text(config_dir.clone());
+                    }
+                });
             });
-        });
+        }
     });
     if changed {
-        c.store.save_settings();
+        if let Err(e) = c.store.save_settings() {
+            c.toast(&format!("Couldn't save your settings: {e}"), Tone::Danger);
+        }
         c.sounds.set(&c.store.settings.sound);
+    }
+    if link {
+        crate::host::settings_changed();
     }
     if rebind {
         crate::resident::set_shortcuts(&c.store.settings.shortcuts);
@@ -2395,7 +2508,18 @@ const CLEARED: &str = "No shortcut. Another app took it or it was cleared: recor
 
 #[cfg(test)]
 mod log_time_tests {
-    use super::log_time;
+    use super::{log_time, Find, SECTIONS};
+
+    #[test]
+    fn settings_search_finds_a_section_by_its_title_or_a_setting_in_it() {
+        let shown = |q: &str| SECTIONS.iter().filter(|x| Find::new(q).section(x)).map(|x| x.0).collect::<Vec<_>>();
+        assert_eq!(shown("  ").len(), SECTIONS.len());
+        assert_eq!(shown("theme"), ["General"]);
+        assert_eq!(shown("Snap"), ["Updates"]);
+        assert_eq!(shown("volume"), ["Sounds"]);
+        assert_eq!(shown("process hist"), ["Processes and storage"], "every word counts");
+        assert!(shown("zebra").is_empty());
+    }
 
     #[test]
     fn today_shows_seconds_earlier_shows_day() {

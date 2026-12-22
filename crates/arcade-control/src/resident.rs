@@ -142,6 +142,14 @@ pub fn set_shortcuts(shortcuts: &Shortcuts) {
     imp::reload(s);
 }
 
+/// "Connect with other Arcade apps" changed: off never lets Tools hide our icon.
+pub fn set_link_enabled(on: bool) {
+    let Some(s) = SHARED.get() else { return };
+    if let Some(w) = s._watcher.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        w.set_link_enabled(on);
+    }
+}
+
 /// The chords this process holds now (never conflicts with itself).
 pub fn held() -> Vec<String> {
     let Some(s) = SHARED.get() else { return Vec::new() };
@@ -413,9 +421,8 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+    use std::sync::mpsc::{channel, Receiver};
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use arcade_link::trayhost::TrayState;
     use control_core::settings::Shortcuts;
@@ -523,9 +530,18 @@ mod imp {
     /// Runtime binds that run `arcade-control --toggle …` (handed to this process), re-applied after a Hyprland
     /// config reload and on every Settings change. Nothing is written to the user's config.
     fn hyprland(shared: &Shared, mut sc: Shortcuts, rx: Receiver<Shortcuts>) {
-        let (reload_tx, reload_rx) = channel::<()>();
+        // One channel for both reasons to re-apply, so this thread sleeps until there is one (no timer wake-ups).
+        let (tx, events) = channel::<Option<Shortcuts>>();
+        let reloaded = tx.clone();
         hotkey::hyprland::on_config_reloaded(move || {
-            let _ = reload_tx.send(());
+            let _ = reloaded.send(None);
+        });
+        let _ = std::thread::Builder::new().name("control-shortcuts-in".into()).spawn(move || {
+            for next in rx {
+                if tx.send(Some(next)).is_err() {
+                    break;
+                }
+            }
         });
         let mut bound: Vec<hotkey::hyprland::Binding> = Vec::new();
         let apply = |sc: &Shortcuts, bound: &mut Vec<hotkey::hyprland::Binding>| {
@@ -546,18 +562,12 @@ mod imp {
             set_problems(shared, problems);
         };
         apply(&sc, &mut bound);
-        loop {
-            match rx.recv_timeout(Duration::from_millis(250)) {
-                Ok(next) => {
-                    sc = next;
-                    apply(&sc, &mut bound);
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break,
+        while let Ok(first) = events.recv() {
+            // A burst (Hyprland reloads several times while a config is saved) re-applies once.
+            if let Some(next) = std::iter::once(first).chain(events.try_iter()).flatten().last() {
+                sc = next;
             }
-            if reload_rx.try_recv().is_ok() {
-                apply(&sc, &mut bound);
-            }
+            apply(&sc, &mut bound);
         }
     }
 

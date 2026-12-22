@@ -7,7 +7,7 @@ use arcade_link::design::egui::colour;
 use arcade_link::design::egui::components::{Kit, Tone};
 use arcade_link::design::egui::font_weight;
 use arcade_link::design::radius;
-use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetType};
 
 use super::widgets;
 
@@ -110,18 +110,23 @@ pub fn btn(ui: &mut Ui, kit: &Kit, label: &str, kind: Btn, key: Option<&str>, en
     if r.has_focus() {
         ui.painter().rect_stroke(rect.expand(2.0), radius::SM + 2.0, Stroke::new(2.0, colour(p.accent)), StrokeKind::Outside);
     }
+    let name = match label {
+        "↑" => "Move up",
+        "↓" => "Move down",
+        other => other,
+    };
+    widgets::named(&r, WidgetType::Button, name);
     r
 }
 
-/// A 32×18 switch. Returns the response; the caller flips its value on click.
-pub fn switch(ui: &mut Ui, kit: &Kit, on: bool, enabled: bool) -> Response {
-    let p = kit.palette;
+/// A 32×18 switch, `name`d for screen readers. Returns the response; the caller flips its value on click.
+pub fn switch(ui: &mut Ui, kit: &Kit, name: &str, on: bool, enabled: bool) -> Response {
     let (rect, r) = ui.allocate_exact_size(Vec2::new(32.0, 18.0), if enabled { Sense::click() } else { Sense::hover() });
     paint_switch(ui, kit, rect, on, enabled);
     if enabled && r.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let _ = p;
+    widgets::named_on(&r, WidgetType::Checkbox, on, name);
     r
 }
 
@@ -247,6 +252,7 @@ pub fn item(ui: &mut Ui, kit: &Kit, it: &Item<'_>, trailing_w: f32, trailing: im
         let tr = Rect::from_min_size(Pos2::new(x - 6.0, cy - 14.0), Vec2::splat(28.0));
         paint_tick(ui, kit, Pos2::new(x + 8.0, cy), on, can);
         let r = ui.interact(tr, row.id.with("tick"), if can { Sense::click() } else { Sense::hover() });
+        widgets::named_on(&r, WidgetType::Checkbox, on, it.title);
         tick = Some(r);
         x += 28.0;
     }
@@ -313,6 +319,13 @@ pub fn item(ui: &mut Ui, kit: &Kit, it: &Item<'_>, trailing_w: f32, trailing: im
         child.spacing_mut().item_spacing.x = 8.0;
         trailing(&mut child);
     }
+    let name: String = [it.title.to_string(), it.sub.iter().map(|s| s.0.as_str()).collect(), it.right.clone().unwrap_or_default()]
+        .into_iter()
+        .chain(it.badge.map(|b| b.0.to_string()))
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    widgets::named_on(&row, WidgetType::SelectableLabel, it.selected, &name);
     ItemOut { row, tick }
 }
 
@@ -409,6 +422,7 @@ pub fn chip(ui: &mut Ui, kit: &Kit, label: &str, on: bool) -> Response {
     if r.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
+    widgets::named_on(&r, WidgetType::SelectableLabel, on, label);
     r
 }
 
@@ -419,6 +433,7 @@ pub fn pill(ui: &mut Ui, kit: &Kit, label: &str, tone: Tone) -> Response {
     let (rect, r) = ui.allocate_exact_size(Vec2::new(g.size().x + 14.0, 20.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(10), bg);
     ui.painter().galley(rect.center() - g.size() / 2.0, g, fg);
+    widgets::named(&r, WidgetType::Label, label);
     r
 }
 
